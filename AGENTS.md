@@ -51,8 +51,11 @@ subagents for the requested Orca workers.
 - Prefer **OpenCode** workers using the user's configured agents/models. The
   current working configuration is `opencode` with **Big Pickle / OpenCode Zen**.
   Do not assume all other OpenCode models are free; use the user's configured
-  choice. Current user preference is **OpenCode only**. Luna or Sol requires a
-  later user instruction; Sol must never become the default for routine tasks.
+  choice. Default preference is **OpenCode only**. If the user says **"you can
+  use Luna"** (or equivalent), Codex Luna workers are authorized for that work;
+  use the launch procedure below without asking again. Luna permission does not
+  authorize Sol. Sol requires its own user instruction and must never become
+  the default for routine tasks.
 - On this Linux PC use `orca-ide` outside an Orca terminal. Bare `orca` may invoke
   the GNOME screen reader. Honor `ORCA_CLI_COMMAND` when supplied. Read the
   version-matched guides with `orca-ide skills get orca-cli --json` and
@@ -151,7 +154,8 @@ must come from current receipts. Never copy an old Run, Task, or terminal ID.
 8. Observe accepted prompts rather than resending them. For ambiguous transport
    failures, use `request-show` / the exact original command with its reported
    `--retry-request` according to the guide. `--wait-submit` observes a send;
-   it does not repair a missing prompt. Never launch Luna/Codex/Sol as a fallback.
+   it does not repair a missing prompt. Never launch Luna/Codex/Sol as a fallback
+   without the user's authorization for that model.
    After one failed delivery, investigate before consuming another attempt.
    Three failed attempts circuit-break a Task: do not evade that with a new Run.
 9. Wait in bounded intervals, process all delivered questions/completions before
@@ -165,6 +169,59 @@ Big Pickle**, had read `PreviewWidget.java`, and was requesting external access
 to `renderer-recovery/plan.md`. That is a permission stall after successful
 delivery, not an empty-start-page failure. Paths/handles from that observation
 are historical; discover current state instead of replaying them.
+
+### Choosing and launching OpenCode or Codex Luna
+
+These are Orca workers in isolated child worktrees, not built-in AI subagents.
+Read `references/coordinator-loop.md` for launch preferences and verify the
+installed CLI's `worker-start --help` before using these commands. Keep the same
+Run, task specifications, ownership boundaries, and review loop for both agents.
+
+**OpenCode (default):**
+
+```text
+orca-ide orchestration worker-start --run <run_id> --spec "<task>" --worktree new-child --agent opencode --name <task-name> --json
+```
+
+Do not pass `--model` or `--effort`: OpenCode uses its own configured model.
+Local configuration lives in `~/.config/opencode/` (`opencode.json` /
+`opencode.jsonc`); do not change global settings to launch a worker. Verify the
+actual selected model in its rendered screen; the observed working selection
+was **Build · Big Pickle**. Do not infer that from the launcher name alone.
+Use the prompt-delivery procedure above, including draft and permission checks.
+
+**Codex Luna (when the user permits Luna):** the local Codex configuration
+currently selects `gpt-6-luna` with `medium` reasoning. Use explicit launch
+preferences so a changed global default cannot silently select Sol:
+
+```text
+orca-ide orchestration worker-start --run <run_id> --spec "<task>" --worktree new-child --agent codex --model gpt-6-luna --effort medium --name <task-name> --json
+```
+
+Use `--effort high` for difficult implementation/debugging; medium for normal
+implementation, documentation, and straightforward refactors. Compare the
+receipt's `launch.requested` and `launch.effective` and inspect the worker's
+model indicator. If the model is unavailable or differs, report the evidence;
+do not silently substitute another model. Reuse with `--terminal` cannot change
+model/effort; launch a fresh authorized worker when those must change.
+
+**Codex readiness on this PC:** the local `orca-cli` skill permits a Codex-only
+override when `terminal wait --for tui-idle` times out. Read the same terminal:
+proceed only if it clearly shows Codex's normal idle input prompt. Loading,
+working, errors, or ambiguous output do not qualify. This override does not
+apply to OpenCode and does not settle a failed Dispatch or bypass its retry
+limit. If `worker-start` failed before injection, inspect its receipt and the
+recovery guide first; do not repeat the same failing start three times blindly.
+For a documented low-level Codex launch when necessary, the equivalent command
+is `codex --model gpt-6-luna -c model_reasoning_effort=\"medium\"`, launched with
+Orca `terminal create` in the isolated worktree. Preserve the guide's ownership
+rules and exact live worker preamble when dispatching to that terminal.
+
+After sending a Codex task, require `accepted: true` **and** `turn_started`
+before declaring delivery verified; use `--wait-submit 10` when observing a
+terminal send. Input acceptance alone does not authorize a resend. The same
+completion, correction, integration, and lifecycle cleanup rules apply to
+OpenCode and Codex Luna.
 
 ### Game testing boundaries
 
