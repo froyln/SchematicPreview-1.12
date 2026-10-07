@@ -40,7 +40,71 @@ is for reading only.**
     the same tool ForgeGradle uses internally for the vanilla jar. Never shipped in the litemod.
 - **Datastore / external services:** none. Two JSON files in the MC `config/` dir (see Configuration).
 
-## Commands
+## Orchestration on this PC
+
+When the user says **orchestrate**, act as lead coordinator: decompose independent
+tasks, delegate implementation in isolated Orca worktrees, inspect results,
+request corrections, and integrate reviewed patches. Keep coordinator output and
+polling concise to conserve Codex tokens. Do not substitute built-in Codex
+subagents for the requested Orca workers.
+
+- Prefer **OpenCode** workers using the user's configured agents/models. The
+  current working configuration is `opencode` with **Big Pickle / OpenCode Zen**.
+  Do not assume all other OpenCode models are free; use the user's configured
+  choice. Current user preference is **OpenCode only**. Luna or Sol requires a
+  later user instruction; Sol must never become the default for routine tasks.
+- On this Linux PC use `orca-ide` outside an Orca terminal. Bare `orca` may invoke
+  the GNOME screen reader. Honor `ORCA_CLI_COMMAND` when supplied. Read the
+  version-matched guides with `orca-ide skills get orca-cli --json` and
+  `orca-ide skills get orchestration --json` before operating Orca. Discover
+  changed options with `--help`; do not reuse stale terminal or dispatch IDs.
+- Start workers with `orchestration worker-start`, `--agent opencode`, an
+  isolated `--worktree new-child`, and a narrow task specification. OpenCode
+  takes its model from its own configuration; do not pass Codex model IDs.
+  Uncommitted coordinator changes are not present in a fresh worktree: provide
+  a snapshot/patch or explicitly allow read-only inspection of the coordinator
+  tree. Workers return patches/reports; only the coordinator integrates them.
+- OpenCode can report input acceptance without reporting delivery or turn start.
+  Inspect `terminal read --screen` to confirm the prompt actually started. A
+  startup screen or composer draft is not evidence of task execution. Send an
+  additional Enter only when a screen inspection proves the prompt remains a
+  draft. Do not blindly resend an accepted task.
+- Inspect permission prompts before responding. Approve only access required by
+  the authorized task; never grant access to the normal game instance. Use
+  rendered terminal screens for TUI state and bounded worker output for reports.
+- Process every orchestration message in a delivery before acknowledging it.
+  Wait for workers, review their actual patches and evidence, then release settled
+  workers. An external terminal may make `worker-stop` return `stop_unknown`:
+  close the exact terminal with `terminal close --terminal <handle>` and verify
+  the result. Do not report a worker stopped from an acceptance receipt alone.
+
+### Game testing boundaries
+
+- Use only `/home/froyln/.local/share/PrismLauncher/instances/1.12.2-ai-masabehavior`.
+  The local world **`test`** is authorized. Never use the normal `1.12.2` instance,
+  any other save, Multiplayer, or the user's server (including localhost:25565).
+  Give every runtime worker these same boundaries explicitly.
+- Use a network namespace for the test client: `bwrap --unshare-net --dev-bind / /
+  --proc /proc ...`. Run Prism with `--launch 1.12.2-ai-masabehavior --offline
+  SchematicPreviewQA`; omit `--server`. Verify the Java PID's working directory,
+  `/proc/<pid>/ns/net`, and an empty `/proc/<pid>/net/route` before GUI input.
+- Avoid forwarding to the user's existing Prism process: create a private Prism
+  root and private `XDG_RUNTIME_DIR` with `mktemp -d`, pass `--dir`, and include
+  only the isolated instance. Keep its instance directory real: a symlink for
+  the entire instance failed native-library extraction. Copy its launcher
+  metadata and link its `minecraft` directory to the authorized isolated gameDir;
+  shared cached libraries/assets can be linked. This is network/process isolation,
+  not filesystem isolation of that gameDir.
+- The previous working test display was X11 `DISPLAY=:1` with
+  `QT_QPA_PLATFORM=xcb` and `WAYLAND_DISPLAY` unset for Prism. Discover the current
+  display/window rather than assuming IDs persist. If CUA inventory is empty,
+  `xdotool` and ImageMagick `import` can operate that test display. Inspect each
+  screen before dependent input and verify the selected world is `test`.
+- Install builds only into the isolated instance's `minecraft/mods/1.12.2/`,
+  compare hashes, and save/quit the local test world when checks finish. Never
+  launch, stop, or interact with the user's separate server process.
+
+## Build commands
 
 ```bash
 python3 tools/setup-build-deps.py         # once: fetch pinned JDK 8 + repack litematica dependency
