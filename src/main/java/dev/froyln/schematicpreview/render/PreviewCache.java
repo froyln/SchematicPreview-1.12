@@ -16,6 +16,7 @@ import javax.annotation.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.util.math.Vec3d;
 
@@ -147,10 +148,14 @@ public final class PreviewCache
 
         renderer.tick();
 
-        if (smallFbo == null || smallFbo.framebufferWidth < width || smallFbo.framebufferHeight < height)
+        int scale = new ScaledResolution(Minecraft.getMinecraft()).getScaleFactor();
+        int pixelWidth = width * scale;
+        int pixelHeight = height * scale;
+
+        if (smallFbo == null || smallFbo.framebufferWidth < pixelWidth || smallFbo.framebufferHeight < pixelHeight)
         {
-            int newWidth = Math.max(width, smallFbo == null ? 0 : smallFbo.framebufferWidth);
-            int newHeight = Math.max(height, smallFbo == null ? 0 : smallFbo.framebufferHeight);
+            int newWidth = Math.max(pixelWidth, smallFbo == null ? 0 : smallFbo.framebufferWidth);
+            int newHeight = Math.max(pixelHeight, smallFbo == null ? 0 : smallFbo.framebufferHeight);
 
             if (smallFbo != null)
             {
@@ -167,12 +172,12 @@ public final class PreviewCache
         float yRot = (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue();
         float xRot = (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue();
         double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
-        renderer.draw(width, height, fov, yRot, xRot, renderer.getDefaultDistance(fov, (double) width / height),
+        renderer.draw(pixelWidth, pixelHeight, fov, yRot, xRot, renderer.getDefaultDistance(fov, (double) width / height),
                       center.x, center.y, center.z, Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
 
         Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
 
-        PreviewRenderUtils.blitFramebuffer(smallFbo, x, y, width, height, width, height, z);
+        PreviewRenderUtils.blitFramebuffer(smallFbo, x, y, width, height, pixelWidth, pixelHeight, z);
 
         return true;
     }

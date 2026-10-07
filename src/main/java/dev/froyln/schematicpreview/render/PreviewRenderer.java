@@ -7,10 +7,12 @@ import java.util.Map;
 import java.util.Set;
 
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.util.glu.Project;
 
+import net.minecraft.block.BlockChest;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.ModelChest;
+import net.minecraft.client.model.ModelLargeChest;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
@@ -24,6 +26,8 @@ import net.minecraft.client.renderer.vertex.VertexBuffer;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.BlockRenderLayer;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3i;
 
@@ -54,6 +58,16 @@ public class PreviewRenderer
     private final EnumMap<BlockRenderLayer, BufferBuilder> buildingBuffers = new EnumMap<>(BlockRenderLayer.class);
     private final EnumMap<BlockRenderLayer, VertexBuffer> vbos = new EnumMap<>(BlockRenderLayer.class);
     private static final VertexBufferUploader VERTEX_UPLOADER = new VertexBufferUploader();
+    private BufferBuilder translucentBuffer;
+    private float sortedCameraX = Float.NaN;
+    private float sortedCameraY = Float.NaN;
+    private float sortedCameraZ = Float.NaN;
+    private final ModelChest singleChestModel = new ModelChest();
+    private final ModelChest doubleChestModel = new ModelLargeChest();
+    private static final ResourceLocation CHEST_TEXTURE = new ResourceLocation("textures/entity/chest/normal.png");
+    private static final ResourceLocation DOUBLE_CHEST_TEXTURE = new ResourceLocation("textures/entity/chest/normal_double.png");
+    private static final ResourceLocation TRAPPED_CHEST_TEXTURE = new ResourceLocation("textures/entity/chest/trapped.png");
+    private static final ResourceLocation DOUBLE_TRAPPED_CHEST_TEXTURE = new ResourceLocation("textures/entity/chest/trapped_double.png");
 
     public void setup(ISchematic schematic)
     {
@@ -158,8 +172,19 @@ public class PreviewRenderer
             buffer.finishDrawing();
 
             VertexBuffer vbo = new VertexBuffer(DefaultVertexFormats.BLOCK);
-            VERTEX_UPLOADER.setVertexBuffer(vbo);
-            VERTEX_UPLOADER.draw(buffer);
+
+            if (entry.getKey() == BlockRenderLayer.TRANSLUCENT)
+            {
+                // Keep the original quad data so the translucent layer can be sorted
+                // again from each camera position. VertexBufferUploader resets its builder.
+                this.translucentBuffer = buffer;
+                vbo.bufferData(buffer.getByteBuffer());
+            }
+            else
+            {
+                VERTEX_UPLOADER.setVertexBuffer(vbo);
+                VERTEX_UPLOADER.draw(buffer);
+            }
 
             this.vbos.put(entry.getKey(), vbo);
         }
@@ -170,19 +195,38 @@ public class PreviewRenderer
     public void draw(int width, int height, double fov, float yRot, float xRot, double distance,
                       double targetX, double targetY, double targetZ, boolean renderTileEntities, boolean transparentBackground)
     {
+        this.draw(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
+                  renderTileEntities, transparentBackground, 0.0, 0.0, 1.0);
+    }
+
+    private void draw(int width, int height, double fov, float yRot, float xRot, double distance,
+                      double targetX, double targetY, double targetZ, boolean renderTileEntities, boolean transparentBackground,
+                      double cropCenterX, double cropCenterY, double cropHeight)
+    {
         Vec3i size = this.access.getBoxSize();
         double diagonal = Math.sqrt(size.getX() * (double) size.getX() + size.getY() * (double) size.getY() + size.getZ() * (double) size.getZ());
 
         // Opaque clear: the FBO is blitted with blending on, alpha 0 would let the world behind
         // the GUI show through. Only captureImage() wants the transparent clear.
         GlStateManager.viewport(0, 0, width, height);
+        GlStateManager.colorMask(true, true, true, true);
+        GlStateManager.depthMask(true);
         GlStateManager.clearColor(transparentBackground ? 0f : 0.05f, transparentBackground ? 0f : 0.05f, transparentBackground ? 0f : 0.05f, transparentBackground ? 0f : 1f);
         GlStateManager.clear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
 
         GlStateManager.matrixMode(GL11.GL_PROJECTION);
         GlStateManager.pushMatrix();
         GlStateManager.loadIdentity();
-        Project.gluPerspective((float) fov, (float) width / (float) height, 0.05f, (float) Math.max(16.0, diagonal * 4.0));
+        // Crop fractions are measured in source-view heights. An off-axis frustum
+        // preserves the original view at every depth, unlike shifting/dollying the camera.
+        double near = 0.05;
+        double fullHeight = 2.0 * near * Math.tan(Math.toRadians(fov) / 2.0);
+        double halfHeight = fullHeight * cropHeight / 2.0;
+        double halfWidth = halfHeight * width / height;
+        double centerX = fullHeight * cropCenterX;
+        double centerY = fullHeight * cropCenterY;
+        GL11.glFrustum(centerX - halfWidth, centerX + halfWidth, centerY - halfHeight, centerY + halfHeight,
+                       near, Math.max(16.0, diagonal * 4.0));
 
         GlStateManager.matrixMode(GL11.GL_MODELVIEW);
         GlStateManager.pushMatrix();
@@ -224,7 +268,27 @@ public class PreviewRenderer
 
         this.drawLayer(BlockRenderLayer.SOLID);
         this.drawLayer(BlockRenderLayer.CUTOUT_MIPPED);
-        this.drawLayer(BlockRenderLayer.CUTOUT);
+        // CUTOUT (torches, redstone) must not sample the atlas mipmaps, like vanilla terrain.
+        TextureMap atlas = Minecraft.getMinecraft().getTextureMapBlocks();
+        atlas.setBlurMipmap(false, false);
+
+        try
+        {
+            this.drawLayer(BlockRenderLayer.CUTOUT);
+        }
+        finally
+        {
+            atlas.restoreLastBlurMipmap();
+        }
+
+        // Opaque tile models must write depth before glass/water blend over them.
+        if (renderTileEntities)
+        {
+            this.drawTileEntities();
+        }
+
+        this.resetTileEntityState();
+        Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
 
         GlStateManager.enableBlend();
         // Alpha factors composite ("over"); (ONE, ZERO) would overwrite an opaque block's alpha
@@ -232,19 +296,15 @@ public class PreviewRenderer
         GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
                                             GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
         GlStateManager.depthMask(false);
+        this.sortTranslucentQuads(targetX, targetY, targetZ, distance, yRot, xRot);
         this.drawLayer(BlockRenderLayer.TRANSLUCENT);
         GlStateManager.depthMask(true);
         GlStateManager.disableBlend();
 
-        // Tile entity models take the current color; drawLayer() invalidated the cache.
+        // drawLayer() invalidated the cached current color.
         GlStateManager.color(1f, 1f, 1f, 1f);
 
-        if (renderTileEntities)
-        {
-            this.drawTileEntities();
-        }
-
-        // Tile entity renderers (end portal especially) leave lighting/blend/texgen changed.
+        // Restore GUI state after the geometry passes.
         GlStateManager.disableLighting();
         GlStateManager.disableRescaleNormal();
         GlStateManager.disableBlend();
@@ -299,12 +359,38 @@ public class PreviewRenderer
     public java.awt.image.BufferedImage captureImage(int width, int height, double fov, float yRot, float xRot, double distance,
                                                        double targetX, double targetY, double targetZ, boolean renderTileEntities)
     {
-        Framebuffer captureFbo = new Framebuffer(width, height, true);
+        return this.captureImage(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ, renderTileEntities, true);
+    }
+
+    public java.awt.image.BufferedImage captureImage(int width, int height, double fov, float yRot, float xRot, double distance,
+                                                       double targetX, double targetY, double targetZ, boolean renderTileEntities,
+                                                       boolean transparentBackground)
+    {
+        return this.captureImage(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
+                                 renderTileEntities, transparentBackground, 0.0, 0.0, 1.0);
+    }
+
+    /** Crop center and height are normalized by the full source-view height. */
+    public java.awt.image.BufferedImage captureImage(int width, int height, double fov, float yRot, float xRot, double distance,
+                                                       double targetX, double targetY, double targetZ, boolean renderTileEntities,
+                                                       boolean transparentBackground, double cropCenterX, double cropCenterY, double cropHeight)
+    {
+        java.nio.IntBuffer viewport = org.lwjgl.BufferUtils.createIntBuffer(16);
+        java.nio.IntBuffer scissor = org.lwjgl.BufferUtils.createIntBuffer(16);
+        GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
+        GL11.glGetInteger(GL11.GL_SCISSOR_BOX, scissor);
+        boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        Framebuffer captureFbo = null;
+        GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
         try
         {
+            // A GUI widget may call capture while its own scissor clip is active. Do not
+            // apply screen-space clip coordinates to the independent capture framebuffer.
+            captureFbo = new Framebuffer(width, height, true);
             captureFbo.bindFramebuffer(true);
-            this.draw(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ, renderTileEntities, true);
+            this.draw(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
+                      renderTileEntities, transparentBackground, cropCenterX, cropCenterY, cropHeight);
 
             // Same read-back as ScreenShotHelper; layout matches TYPE_INT_ARGB directly.
             GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
@@ -330,8 +416,27 @@ public class PreviewRenderer
         }
         finally
         {
-            Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
-            captureFbo.deleteFramebuffer();
+            try
+            {
+                if (captureFbo != null)
+                {
+                    captureFbo.deleteFramebuffer();
+                }
+            }
+            finally
+            {
+                Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+                GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
+                GL11.glScissor(scissor.get(0), scissor.get(1), scissor.get(2), scissor.get(3));
+                if (scissorEnabled)
+                {
+                    GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                }
+                else
+                {
+                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                }
+            }
         }
     }
 
@@ -371,6 +476,33 @@ public class PreviewRenderer
         GlStateManager.resetColor();
     }
 
+    private void sortTranslucentQuads(double targetX, double targetY, double targetZ, double distance, float yRot, float xRot)
+    {
+        if (this.translucentBuffer == null)
+        {
+            return;
+        }
+
+        double yaw = Math.toRadians(yRot);
+        double pitch = Math.toRadians(xRot);
+        float cameraX = (float) (targetX - distance * Math.cos(pitch) * Math.sin(yaw));
+        float cameraY = (float) (targetY + distance * Math.sin(pitch));
+        float cameraZ = (float) (targetZ + distance * Math.cos(pitch) * Math.cos(yaw));
+
+        if (Float.compare(cameraX, this.sortedCameraX) == 0 &&
+            Float.compare(cameraY, this.sortedCameraY) == 0 &&
+            Float.compare(cameraZ, this.sortedCameraZ) == 0)
+        {
+            return;
+        }
+
+        this.translucentBuffer.sortVertexData(cameraX, cameraY, cameraZ);
+        this.vbos.get(BlockRenderLayer.TRANSLUCENT).bufferData(this.translucentBuffer.getByteBuffer());
+        this.sortedCameraX = cameraX;
+        this.sortedCameraY = cameraY;
+        this.sortedCameraZ = cameraZ;
+    }
+
     private void drawTileEntities()
     {
         TileEntityRendererDispatcher dispatcher = TileEntityRendererDispatcher.instance;
@@ -378,6 +510,16 @@ public class PreviewRenderer
 
         for (BlockPos pos : this.tileEntityPositions)
         {
+            // End portals enable lighting on return; isolate each following tile model.
+            this.resetTileEntityState();
+            IBlockState state = this.access.getBlockState(pos);
+
+            if (state.getBlock() instanceof BlockChest)
+            {
+                this.drawChest(pos, state, (BlockChest) state.getBlock());
+                continue;
+            }
+
             TileEntity te = this.access.getTileEntity(pos);
 
             if (te == null || TILE_ENTITY_BLACKLIST.contains(te.getClass()))
@@ -404,6 +546,102 @@ public class PreviewRenderer
         }
     }
 
+    private void resetTileEntityState()
+    {
+        GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+        RenderHelper.disableStandardItemLighting();
+        GlStateManager.disableRescaleNormal();
+        GlStateManager.disableBlend();
+        GlStateManager.disableTexGenCoord(GlStateManager.TexGen.S);
+        GlStateManager.disableTexGenCoord(GlStateManager.TexGen.T);
+        GlStateManager.disableTexGenCoord(GlStateManager.TexGen.R);
+        GlStateManager.disableTexGenCoord(GlStateManager.TexGen.Q);
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableAlpha();
+        GlStateManager.alphaFunc(GL11.GL_GREATER, 0.1f);
+        GlStateManager.enableDepth();
+        GlStateManager.depthFunc(GL11.GL_LEQUAL);
+        GlStateManager.depthMask(true);
+        GlStateManager.color(1f, 1f, 1f, 1f);
+    }
+
+    private void drawChest(BlockPos pos, IBlockState state, BlockChest block)
+    {
+        EnumFacing facing = state.getValue(BlockChest.FACING);
+        BlockPos negativePos = facing.getAxis() == EnumFacing.Axis.Z ? pos.west() : pos.north();
+        BlockPos positivePos = facing.getAxis() == EnumFacing.Axis.Z ? pos.east() : pos.south();
+        boolean negativeChest = this.isSameChest(negativePos, block, facing);
+        boolean positiveChest = this.isSameChest(positivePos, block, facing);
+
+        // Vanilla chest placement only permits a pair. Do not invent a double chest
+        // when a malformed schematic places chests on both sides.
+        if (negativeChest && positiveChest)
+        {
+            negativeChest = false;
+            positiveChest = false;
+        }
+
+        // Both halves must agree on the pair: endpoints of a triple remain single too.
+        if (negativeChest)
+        {
+            BlockPos beyond = facing.getAxis() == EnumFacing.Axis.Z ? negativePos.west() : negativePos.north();
+            negativeChest = this.isSameChest(beyond, block, facing) == false;
+        }
+
+        if (positiveChest)
+        {
+            BlockPos beyond = facing.getAxis() == EnumFacing.Axis.Z ? positivePos.east() : positivePos.south();
+            positiveChest = this.isSameChest(beyond, block, facing) == false;
+        }
+
+        if (negativeChest)
+        {
+            return;
+        }
+
+        ModelChest model = positiveChest ? this.doubleChestModel : this.singleChestModel;
+        model.chestLid.rotateAngleX = 0f;
+        Minecraft mc = Minecraft.getMinecraft();
+        mc.getTextureManager().bindTexture(block.chestType == BlockChest.Type.TRAP
+                ? (positiveChest ? DOUBLE_TRAPPED_CHEST_TEXTURE : TRAPPED_CHEST_TEXTURE)
+                : (positiveChest ? DOUBLE_CHEST_TEXTURE : CHEST_TEXTURE));
+
+        int metadata = block.getMetaFromState(state);
+        float rotation = metadata == 2 ? 180f : metadata == 4 ? 90f : metadata == 5 ? -90f : 0f;
+
+        GlStateManager.pushMatrix();
+        GlStateManager.enableRescaleNormal();
+        GlStateManager.color(1f, 1f, 1f, 1f);
+        GlStateManager.translate(pos.getX(), pos.getY() + 1.0f, pos.getZ() + 1.0f);
+        GlStateManager.scale(1.0f, -1.0f, -1.0f);
+        GlStateManager.translate(0.5f, 0.5f, 0.5f);
+
+        if (metadata == 2 && positiveChest)
+        {
+            GlStateManager.translate(1f, 0f, 0f);
+        }
+        else if (metadata == 5 && positiveChest)
+        {
+            GlStateManager.translate(0f, 0f, -1f);
+        }
+
+        GlStateManager.rotate(rotation, 0f, 1f, 0f);
+        GlStateManager.translate(-0.5f, -0.5f, -0.5f);
+        model.renderAll();
+        GlStateManager.disableRescaleNormal();
+        GlStateManager.popMatrix();
+        GlStateManager.color(1f, 1f, 1f, 1f);
+    }
+
+    private boolean isSameChest(BlockPos pos, BlockChest chest, EnumFacing facing)
+    {
+        IBlockState neighbor = this.access.getBlockState(pos);
+        return neighbor.getBlock() instanceof BlockChest &&
+               ((BlockChest) neighbor.getBlock()).chestType == chest.chestType &&
+               neighbor.getValue(BlockChest.FACING) == facing;
+    }
+
     public void close()
     {
         for (BufferBuilder buffer : this.buildingBuffers.values())
@@ -419,5 +657,9 @@ public class PreviewRenderer
         }
 
         this.vbos.clear();
+        this.translucentBuffer = null;
+        this.sortedCameraX = Float.NaN;
+        this.sortedCameraY = Float.NaN;
+        this.sortedCameraZ = Float.NaN;
     }
 }
