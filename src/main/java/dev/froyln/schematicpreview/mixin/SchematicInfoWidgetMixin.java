@@ -68,7 +68,7 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
             return;
         }
 
-        this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file);
+        this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file, true);
         this.addWidget(this.schematicpreview_previewWidget);
     }
 

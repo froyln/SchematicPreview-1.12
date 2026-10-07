@@ -19,6 +19,7 @@ import fi.dy.masa.malilib.gui.widget.InteractableWidget;
 import fi.dy.masa.malilib.render.ShapeRenderUtils;
 
 import dev.froyln.schematicpreview.config.Configs;
+import dev.froyln.schematicpreview.gui.GifExportJob;
 import dev.froyln.schematicpreview.render.PreviewCache;
 import dev.froyln.schematicpreview.render.PreviewRenderer;
 import dev.froyln.schematicpreview.render.PreviewRenderUtils;
@@ -32,9 +33,15 @@ import fi.dy.masa.litematica.schematic.ISchematic;
 public class PreviewWidget extends InteractableWidget
 {
     private static final int BUTTON_SIZE = 12;
+    private static final int CROP_HANDLE_SIZE = 6;
+    private static final int CROP_DRAG_NONE = 0;
+    private static final int CROP_DRAG_NEW = 1;
+    private static final int CROP_DRAG_MOVE = 2;
+    private static final int CROP_DRAG_RESIZE = 3;
     private static final double MIN_DISTANCE = 1.5;
 
     private final Path path;
+    private final boolean sidePanelWidget;
     @Nullable private Framebuffer fbo;
 
     private boolean cameraInitialized;
@@ -44,9 +51,73 @@ public class PreviewWidget extends InteractableWidget
     private double targetX;
     private double targetY;
     private double targetZ;
+    private double centerX;
+    private double centerY;
+    private double centerZ;
+    private double defaultDistance;
+    private boolean usingPreset = true;
+    private float presetYRot = 45f;
+    private float presetXRot = 30f;
+    private int lastFitWidth;
+    private int lastFitHeight;
+    @Nullable private PreviewRenderer previewRenderer;
+    private boolean autoRotate;
+    private int rotationSpeedIndex = 1;
+    private int rotationDirection = 1;
+    private long lastRenderNanos;
+    private static final int[] ROTATION_SPEEDS = { 15, 30, 60 };
+    private static final float[] IMAGE_ADJUSTMENTS = { 0.6f, 0.8f, 1.0f, 1.2f, 1.4f };
+    private int brightnessIndex = 2;
+    private int gammaIndex = 2;
     private double maxDistance = 64.0;
 
     @Nullable private Consumer<BufferedImage> pendingCapture;
+    private int captureWidth;
+    private int captureHeight;
+    private boolean captureFit;
+    private boolean captureCrop;
+    @Nullable private GifExportJob gifExport;
+    private int gifFramesQueued;
+    private float gifStartYRot;
+    private float gifStartXRot;
+    private double gifStartDistance;
+    private int gifWidth;
+    private int gifHeight;
+    private boolean gifFit;
+    private boolean gifCrop;
+    private double gifFov;
+    private double gifTargetX;
+    private double gifTargetY;
+    private double gifTargetZ;
+    private float gifBrightness;
+    private float gifGamma;
+    private boolean gifRenderTileEntities;
+    private boolean gifFinishSent;
+    private int gifRotationDirection;
+    private double gifCropCenterX;
+    private double gifCropCenterY;
+    private double gifCropHeight;
+    private boolean cropSelecting;
+    private int cropStartX;
+    private int cropStartY;
+    private int cropX;
+    private int cropY;
+    private int cropWidth;
+    private int cropHeight;
+    private double cropAspect = 1.0;
+    private double[] cropFraming;
+    private int cropDragMode;
+    private int cropDragMouseX;
+    private int cropDragMouseY;
+    private int cropDragOriginX;
+    private int cropDragOriginY;
+    private int cropAnchorX;
+    private int cropAnchorY;
+    private boolean cropDragFromLeft;
+    private boolean cropDragFromTop;
+    private double outputAspect;
+    private boolean showFitCapture;
+    @Nullable private Runnable manualViewListener;
 
     private boolean freecam;
     private boolean dragging;
@@ -61,14 +132,115 @@ public class PreviewWidget extends InteractableWidget
 
     public PreviewWidget(int x, int y, int width, int height, Path path)
     {
+        this(x, y, width, height, path, false);
+    }
+
+    public PreviewWidget(int x, int y, int width, int height, Path path, boolean sidePanelWidget)
+    {
         super(x, y, width, height);
 
         this.path = path;
+        this.sidePanelWidget = sidePanelWidget;
     }
 
     private void openFullscreen()
     {
         BaseScreen.openScreenWithParent(new PreviewFullscreenScreen(this.path));
+    }
+
+    public void resetView(float yRot, float xRot)
+    {
+        if (this.cameraInitialized)
+        {
+            this.presetYRot = yRot;
+            this.presetXRot = xRot;
+            this.targetX = this.centerX;
+            this.targetY = this.centerY;
+            this.targetZ = this.centerZ;
+            this.distance = this.defaultDistance;
+            this.maxDistance = this.defaultDistance * 8.0;
+            this.yRot = yRot;
+            this.xRot = MathHelper.clamp(xRot, -90f, 90f);
+            this.freecam = false;
+            this.usingPreset = true;
+        }
+    }
+
+    public void resetSelectedView()
+    {
+        this.resetView(this.presetYRot, this.presetXRot);
+    }
+
+    public void setManualViewListener(Runnable listener)
+    {
+        this.manualViewListener = listener;
+    }
+
+    private void markManualView()
+    {
+        this.usingPreset = false;
+
+        if (this.manualViewListener != null)
+        {
+            this.manualViewListener.run();
+        }
+    }
+
+    public void toggleAutoRotate()
+    {
+        this.autoRotate = !this.autoRotate;
+        this.lastRenderNanos = System.nanoTime();
+    }
+
+    public void cycleRotationSpeed()
+    {
+        this.rotationSpeedIndex = (this.rotationSpeedIndex + 1) % ROTATION_SPEEDS.length;
+    }
+
+    public void toggleRotationDirection()
+    {
+        this.rotationDirection = -this.rotationDirection;
+    }
+
+    public boolean isAutoRotate()
+    {
+        return this.autoRotate;
+    }
+
+    public int getRotationSpeed()
+    {
+        return ROTATION_SPEEDS[this.rotationSpeedIndex];
+    }
+
+    public boolean isRotationClockwise()
+    {
+        return this.rotationDirection > 0;
+    }
+
+    public float getBrightness()
+    {
+        return PreviewRenderUtils.isImageAdjustmentAvailable() ? IMAGE_ADJUSTMENTS[this.brightnessIndex] : 1f;
+    }
+
+    public float getGamma()
+    {
+        return PreviewRenderUtils.isImageAdjustmentAvailable() ? IMAGE_ADJUSTMENTS[this.gammaIndex] : 1f;
+    }
+
+    public void cycleBrightness()
+    {
+        this.brightnessIndex = (this.brightnessIndex + 1) % IMAGE_ADJUSTMENTS.length;
+    }
+
+    public void cycleGamma()
+    {
+        this.gammaIndex = (this.gammaIndex + 1) % IMAGE_ADJUSTMENTS.length;
+    }
+
+    public void resetImageAdjustments()
+    {
+        this.brightnessIndex = 2;
+        this.gammaIndex = 2;
     }
 
     private boolean isOverFullscreenButton(int mouseX, int mouseY)
@@ -104,6 +276,16 @@ public class PreviewWidget extends InteractableWidget
             return true;
         }
 
+        if (this.gifExport != null && this.gifExport.isFinished() == false)
+        {
+            return true;
+        }
+
+        if (this.sidePanelWidget && Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() == false)
+        {
+            return false;
+        }
+
         if (mouseButton == 0 && this.isOverFreecamButton(mouseX, mouseY))
         {
             this.freecam = !this.freecam;
@@ -112,6 +294,46 @@ public class PreviewWidget extends InteractableWidget
 
         if (mouseButton == 0 || mouseButton == 1)
         {
+            if (this.cropSelecting && mouseButton == 0)
+            {
+                int localX = MathHelper.clamp(mouseX - this.getX(), 0, this.getWidth());
+                int localY = MathHelper.clamp(mouseY - this.getY(), 0, this.getHeight());
+                int corner = this.getCropCorner(localX, localY);
+
+                if (corner >= 0)
+                {
+                    this.cropDragMode = CROP_DRAG_RESIZE;
+                    this.cropDragFromLeft = corner == 0 || corner == 2;
+                    this.cropDragFromTop = corner == 0 || corner == 1;
+                    this.cropAnchorX = this.cropDragFromLeft ? this.cropX + this.cropWidth : this.cropX;
+                    this.cropAnchorY = this.cropDragFromTop ? this.cropY + this.cropHeight : this.cropY;
+                }
+                else if (this.hasCropSelection() && localX >= this.cropX && localX <= this.cropX + this.cropWidth &&
+                         localY >= this.cropY && localY <= this.cropY + this.cropHeight)
+                {
+                    this.cropDragMode = CROP_DRAG_MOVE;
+                    this.cropDragMouseX = localX;
+                    this.cropDragMouseY = localY;
+                    this.cropDragOriginX = this.cropX;
+                    this.cropDragOriginY = this.cropY;
+                }
+                else
+                {
+                    this.cropDragMode = CROP_DRAG_NEW;
+                    this.cropStartX = localX;
+                    this.cropStartY = localY;
+                    this.cropX = this.cropStartX;
+                    this.cropY = this.cropStartY;
+                    this.cropWidth = 0;
+                    this.cropHeight = 0;
+                    this.cropFraming = null;
+                }
+
+                this.dragging = true;
+                this.dragButton = mouseButton;
+                return true;
+            }
+
             this.dragging = true;
             this.dragButton = mouseButton;
             this.dragStartMouseX = mouseX;
@@ -131,6 +353,7 @@ public class PreviewWidget extends InteractableWidget
     public void onMouseReleased(int mouseX, int mouseY, int mouseButton)
     {
         this.dragging = false;
+        this.cropDragMode = CROP_DRAG_NONE;
         super.onMouseReleased(mouseX, mouseY, mouseButton);
     }
 
@@ -139,6 +362,55 @@ public class PreviewWidget extends InteractableWidget
     {
         if (this.dragging)
         {
+            if (this.cropSelecting && this.dragButton == 0 && this.cropDragMode != CROP_DRAG_NONE)
+            {
+                int endX = MathHelper.clamp(mouseX - this.getX(), 0, this.getWidth());
+                int endY = MathHelper.clamp(mouseY - this.getY(), 0, this.getHeight());
+
+                if (this.cropDragMode == CROP_DRAG_MOVE)
+                {
+                    int[] bounds = CaptureCropMath.move(this.cropDragOriginX, this.cropDragOriginY,
+                            this.cropWidth, this.cropHeight, endX - this.cropDragMouseX, endY - this.cropDragMouseY,
+                            this.getWidth(), this.getHeight());
+                    this.cropX = bounds[0];
+                    this.cropY = bounds[1];
+                    this.updateCropFraming();
+                    return true;
+                }
+
+                if (this.cropDragMode == CROP_DRAG_RESIZE)
+                {
+                    int[] bounds = CaptureCropMath.resize(this.cropAnchorX, this.cropAnchorY, endX, endY,
+                            this.cropAspect, this.cropDragFromLeft, this.cropDragFromTop, this.getWidth(), this.getHeight());
+                    this.cropX = bounds[0];
+                    this.cropY = bounds[1];
+                    this.cropWidth = bounds[2];
+                    this.cropHeight = bounds[3];
+                    this.updateCropFraming();
+                    return true;
+                }
+
+                int rawWidth = Math.abs(endX - this.cropStartX);
+                int rawHeight = Math.abs(endY - this.cropStartY);
+                this.cropWidth = rawHeight > 0 && rawWidth / (double) rawHeight > this.cropAspect
+                        ? (int) Math.round(rawHeight * this.cropAspect) : rawWidth;
+                this.cropHeight = rawWidth > 0 && rawWidth / (double) Math.max(1, rawHeight) < this.cropAspect
+                        ? (int) Math.round(rawWidth / this.cropAspect) : rawHeight;
+                boolean fromLeft = endX < this.cropStartX;
+                boolean fromTop = endY < this.cropStartY;
+                int availableWidth = fromLeft ? this.cropStartX : this.getWidth() - this.cropStartX;
+                int availableHeight = fromTop ? this.cropStartY : this.getHeight() - this.cropStartY;
+                double edgeScale = Math.min(1.0, Math.min(availableWidth / (double) Math.max(1, this.cropWidth),
+                                                          availableHeight / (double) Math.max(1, this.cropHeight)));
+                this.cropWidth = (int) Math.floor(this.cropWidth * edgeScale);
+                this.cropHeight = (int) Math.floor(this.cropHeight * edgeScale);
+                this.cropX = fromLeft ? this.cropStartX - this.cropWidth : this.cropStartX;
+                this.cropY = fromTop ? this.cropStartY - this.cropHeight : this.cropStartY;
+                this.updateCropFraming();
+                return true;
+            }
+
+            this.markManualView();
             int dx = mouseX - this.dragStartMouseX;
             int dy = mouseY - this.dragStartMouseY;
             boolean rotating = (this.dragButton == 0) != this.freecam;
@@ -171,6 +443,12 @@ public class PreviewWidget extends InteractableWidget
     @Override
     protected boolean onMouseScrolled(int mouseX, int mouseY, double mouseWheelDelta)
     {
+        if (this.gifExport != null && this.gifExport.isFinished() == false)
+        {
+            return true;
+        }
+
+        this.markManualView();
         double factor = mouseWheelDelta < 0 ? 1.1 : (1.0 / 1.1);
         this.distance = MathHelper.clamp(this.distance * factor, MIN_DISTANCE, this.maxDistance);
         return true;
@@ -186,6 +464,18 @@ public class PreviewWidget extends InteractableWidget
 
         if (width <= 0 || height <= 0)
         {
+            return;
+        }
+
+        if (this.sidePanelWidget && Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() == false)
+        {
+            if (this.fbo != null)
+            {
+                this.fbo.deleteFramebuffer();
+                this.fbo = null;
+            }
+
+            this.renderOverlayButtons(x, y, ctx);
             return;
         }
 
@@ -213,26 +503,59 @@ public class PreviewWidget extends InteractableWidget
         }
 
         PreviewRenderer renderer = PreviewCache.getRenderer(this.path, schematic);
+        this.previewRenderer = renderer;
 
         if (this.cameraInitialized == false)
         {
             Vec3d center = renderer.getCenter();
+            this.centerX = center.x;
+            this.centerY = center.y;
+            this.centerZ = center.z;
             this.targetX = center.x;
             this.targetY = center.y;
             this.targetZ = center.z;
-            this.distance = renderer.getDefaultDistance(Configs.Preview.PREVIEW_FOV.getDoubleValue(), (double) width / height);
-            this.maxDistance = this.distance * 8.0;
+            this.defaultDistance = renderer.getDefaultDistance(Configs.Preview.PREVIEW_FOV.getDoubleValue(), this.outputAspect > 0 ? this.outputAspect : (double) width / height);
+            this.distance = this.defaultDistance;
+            this.maxDistance = this.defaultDistance * 8.0;
+            this.lastFitWidth = width;
+            this.lastFitHeight = height;
             this.yRot = (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue();
             this.xRot = (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue();
+            this.presetYRot = this.yRot;
+            this.presetXRot = this.xRot;
             this.cameraInitialized = true;
         }
 
         renderer.tick();
+        this.advanceAutoRotation();
 
         this.drawSceneToFbo(width, height, renderer);
-        PreviewRenderUtils.blitFramebuffer(this.fbo, x, y, width, height, z);
+        PreviewRenderUtils.blitFramebuffer(this.fbo, x, y, width, height, z,
+                this.sidePanelWidget ? 1f : this.getBrightness(), this.sidePanelWidget ? 1f : this.getGamma());
+        this.renderCropOverlay(x, y);
         this.renderOverlayButtons(x, y, ctx);
         this.serviceCaptureRequest(renderer);
+        this.serviceGifExport(renderer);
+    }
+
+    private void advanceAutoRotation()
+    {
+        long now = System.nanoTime();
+
+        if (this.lastRenderNanos == 0L)
+        {
+            this.lastRenderNanos = now;
+            return;
+        }
+
+        double elapsed = Math.max(0.0, (now - this.lastRenderNanos) / 1000000000.0);
+        this.lastRenderNanos = now;
+
+        if (this.autoRotate && this.dragging == false && this.freecam == false &&
+            (this.gifExport == null || this.gifExport.isFinished()))
+        {
+            this.yRot += elapsed * this.getRotationSpeed() * this.rotationDirection;
+        }
     }
 
     /**
@@ -256,9 +579,29 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
-        BufferedImage image = renderer.captureImage(this.fbo.framebufferWidth, this.fbo.framebufferHeight,
-                                                     Configs.Preview.PREVIEW_FOV.getDoubleValue(), this.yRot, this.xRot, this.distance,
-                                                     this.targetX, this.targetY, this.targetZ, Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue());
+        boolean sizedCapture = this.captureWidth > 0 && this.captureHeight > 0;
+        int width = sizedCapture ? this.captureWidth : this.fbo.framebufferWidth;
+        int height = sizedCapture ? this.captureHeight : this.fbo.framebufferHeight;
+        double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
+        double distance = sizedCapture && this.captureFit && this.captureCrop == false ? renderer.getDefaultDistance(fov, (double) width / height) : this.distance;
+        BufferedImage image;
+
+        try
+        {
+            image = this.captureOutput(renderer, width, height, fov, this.yRot, this.xRot, distance,
+                    this.captureFit && this.captureCrop == false ? this.centerX : this.targetX,
+                    this.captureFit && this.captureCrop == false ? this.centerY : this.targetY,
+                    this.captureFit && this.captureCrop == false ? this.centerZ : this.targetZ, this.captureCrop, true, Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue());
+        }
+        catch (RuntimeException e)
+        {
+            callback.accept(null);
+            return;
+        }
+        if (this.sidePanelWidget == false)
+        {
+            PreviewRenderUtils.adjustImage(image, this.getBrightness(), this.getGamma());
+        }
         callback.accept(image);
     }
 
@@ -281,8 +624,18 @@ public class PreviewWidget extends InteractableWidget
 
         this.fbo.bindFramebuffer(true);
 
-        renderer.draw(texWidth, texHeight, Configs.Preview.PREVIEW_FOV.getDoubleValue(), this.yRot, this.xRot, this.distance,
-                      this.targetX, this.targetY, this.targetZ, Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
+        double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
+
+        if (this.outputAspect > 0 && this.cropSelecting == false)
+        {
+            double frameHeight = Math.min(1.0, (double) width / height / this.outputAspect);
+            fov = Math.toDegrees(2.0 * Math.atan(Math.tan(Math.toRadians(fov) / 2.0) / frameHeight));
+        }
+
+        boolean fit = this.showFitCapture && this.cropSelecting == false;
+        renderer.draw(texWidth, texHeight, fov, this.yRot, this.xRot, fit ? this.defaultDistance : this.distance,
+                      fit ? this.centerX : this.targetX, fit ? this.centerY : this.targetY, fit ? this.centerZ : this.targetZ,
+                      Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
 
         this.mc.getFramebuffer().bindFramebuffer(true);
     }
@@ -290,12 +643,15 @@ public class PreviewWidget extends InteractableWidget
     private void renderOverlayButtons(int x, int y, ScreenContext ctx)
     {
         int barY = this.getY() + 2;
-        int freecamColor = this.freecam ? 0xFF3070FF : 0x80000000;
-
-        ShapeRenderUtils.renderRectangle(this.getFreecamButtonX(), barY, this.getZ() + 1f, BUTTON_SIZE, BUTTON_SIZE, freecamColor);
         ShapeRenderUtils.renderRectangle(this.getFullscreenButtonX(), barY, this.getZ() + 1f, BUTTON_SIZE, BUTTON_SIZE, 0x80000000);
-        SchematicPreviewIcons.FREECAM.renderAt(this.getFreecamButtonX(), barY, this.getZ() + 2f, true, this.isOverFreecamButton(ctx.mouseX, ctx.mouseY));
         SchematicPreviewIcons.FULLSCREEN.renderAt(this.getFullscreenButtonX(), barY, this.getZ() + 2f, true, this.isOverFullscreenButton(ctx.mouseX, ctx.mouseY));
+
+        if (this.sidePanelWidget == false || Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue())
+        {
+            int freecamColor = this.freecam ? 0xFF3070FF : 0x80000000;
+            ShapeRenderUtils.renderRectangle(this.getFreecamButtonX(), barY, this.getZ() + 1f, BUTTON_SIZE, BUTTON_SIZE, freecamColor);
+            SchematicPreviewIcons.FREECAM.renderAt(this.getFreecamButtonX(), barY, this.getZ() + 2f, true, this.isOverFreecamButton(ctx.mouseX, ctx.mouseY));
+        }
     }
 
     /**
@@ -311,11 +667,343 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
+        this.captureWidth = 0;
+        this.captureHeight = 0;
+        this.captureFit = false;
+        this.captureCrop = false;
         this.pendingCapture = callback;
+    }
+
+    public void requestCapture(int width, int height, boolean fit, Consumer<BufferedImage> callback)
+    {
+        this.requestCapture(width, height, fit, false, callback);
+    }
+
+    public void requestCapture(int width, int height, boolean fit, boolean crop, Consumer<BufferedImage> callback)
+    {
+        if (this.cameraInitialized == false || this.fbo == null || GifCaptureMath.areDimensionsValid(width, height) == false)
+        {
+            callback.accept(null);
+            return;
+        }
+
+        this.captureWidth = width;
+        this.captureHeight = height;
+        this.captureFit = fit;
+        this.captureCrop = crop;
+        this.pendingCapture = image -> {
+            this.captureWidth = 0;
+            this.captureHeight = 0;
+            this.captureCrop = false;
+            callback.accept(image);
+        };
+    }
+
+    public GifExportJob startGifExport(int width, int height, int fps, int durationSeconds, boolean fit, boolean crop)
+    {
+        if (this.cameraInitialized == false || this.previewRenderer == null || this.previewRenderer.isTessellationDone() == false)
+        {
+            throw new IllegalArgumentException("Preview is not ready");
+        }
+
+        if (this.gifExport != null && this.gifExport.isFinished() == false)
+        {
+            throw new IllegalStateException("A GIF export is already running");
+        }
+
+        this.gifExport = new GifExportJob(this.path, width, height, fps, durationSeconds);
+        this.gifFramesQueued = 0;
+        this.gifFinishSent = false;
+        this.gifStartYRot = this.yRot;
+        this.gifStartXRot = this.xRot;
+        this.gifStartDistance = this.distance;
+        this.gifWidth = width;
+        this.gifHeight = height;
+        this.gifFit = fit;
+        this.gifCrop = crop;
+        this.gifFov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
+        this.gifTargetX = fit && crop == false ? this.centerX : this.targetX;
+        this.gifTargetY = fit && crop == false ? this.centerY : this.targetY;
+        this.gifTargetZ = fit && crop == false ? this.centerZ : this.targetZ;
+        this.gifRotationDirection = this.rotationDirection;
+        double[] cropFraming = this.cropFraming != null ? this.cropFraming : CaptureCropMath.normalize(
+                this.cropX, this.cropY, this.cropWidth, this.cropHeight, this.getWidth(), this.getHeight());
+        this.gifCropCenterX = cropFraming[0];
+        this.gifCropCenterY = cropFraming[1];
+        this.gifCropHeight = cropFraming[2];
+        this.gifBrightness = this.getBrightness();
+        this.gifGamma = this.getGamma();
+        this.gifRenderTileEntities = Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue();
+        this.dragging = false;
+        this.lastRenderNanos = System.nanoTime();
+        return this.gifExport;
+    }
+
+    public boolean isReadyForExport()
+    {
+        return this.cameraInitialized && this.fbo != null && this.previewRenderer != null && this.previewRenderer.isTessellationDone();
+    }
+
+    @Nullable
+    public GifExportJob getGifExport()
+    {
+        return this.gifExport;
+    }
+
+    public void cancelGifExport()
+    {
+        if (this.gifExport != null)
+        {
+            this.gifExport.cancel();
+        }
+    }
+
+    private void serviceGifExport(PreviewRenderer renderer)
+    {
+        GifExportJob job = this.gifExport;
+
+        if (job == null || job.isFinished() || job.isCancelled() || job.getError() != null || renderer.isTessellationDone() == false)
+        {
+            return;
+        }
+
+        int frameCount = job.getFrameCount();
+
+        if (this.gifFramesQueued >= frameCount)
+        {
+            if (this.gifFinishSent == false)
+            {
+                this.gifFinishSent = job.finish();
+            }
+
+            return;
+        }
+
+        double fov = this.gifFov;
+        float yaw = this.gifStartYRot + this.gifRotationDirection *
+                (GifCaptureMath.frameYaw(0f, this.gifFramesQueued, frameCount));
+        double distance = this.gifFit && this.gifCrop == false ? renderer.getDefaultDistance(fov, (double) this.gifWidth / this.gifHeight) : this.gifStartDistance;
+        BufferedImage image;
+
+        try
+        {
+            image = this.captureOutput(renderer, this.gifWidth, this.gifHeight, fov, yaw, this.gifStartXRot, distance,
+                    this.gifTargetX, this.gifTargetY, this.gifTargetZ, this.gifCrop, false, this.gifRenderTileEntities,
+                    this.gifCropCenterX, this.gifCropCenterY, this.gifCropHeight);
+            PreviewRenderUtils.adjustImage(image, this.gifBrightness, this.gifGamma);
+        }
+        catch (RuntimeException e)
+        {
+            org.apache.logging.log4j.LogManager.getLogger("SchematicPreview").error("GIF frame capture failed", e);
+            job.fail(e);
+            return;
+        }
+
+        if (job.offer(image))
+        {
+            this.gifFramesQueued++;
+
+            if (this.gifFramesQueued >= frameCount)
+            {
+                this.gifFinishSent = job.finish();
+            }
+        }
+    }
+
+    public void setCaptureFraming(int mode, double aspect)
+    {
+        boolean aspectChanged = this.outputAspect != aspect;
+        this.outputAspect = aspect;
+        this.showFitCapture = mode == 0;
+        this.setCropSelecting(mode == 2, aspect);
+
+        if (aspectChanged && this.cameraInitialized && this.previewRenderer != null)
+        {
+            this.defaultDistance = this.previewRenderer.getDefaultDistance(Configs.Preview.PREVIEW_FOV.getDoubleValue(), aspect);
+            this.maxDistance = this.defaultDistance * 8.0;
+
+            if (this.usingPreset)
+            {
+                this.distance = this.defaultDistance;
+            }
+        }
+
+        if (mode == 0 && this.cameraInitialized)
+        {
+            this.targetX = this.centerX;
+            this.targetY = this.centerY;
+            this.targetZ = this.centerZ;
+            this.distance = this.defaultDistance;
+            this.usingPreset = true;
+        }
+    }
+
+    public void setCropSelecting(boolean selecting, double aspect)
+    {
+        this.cropSelecting = selecting;
+
+        if (this.cropAspect != aspect)
+        {
+            this.cropWidth = 0;
+            this.cropHeight = 0;
+            this.cropFraming = null;
+        }
+
+        this.cropAspect = aspect;
+    }
+
+    private int getCropCorner(int x, int y)
+    {
+        int half = CROP_HANDLE_SIZE / 2;
+        int[][] corners = {
+            { this.cropX, this.cropY },
+            { this.cropX + this.cropWidth, this.cropY },
+            { this.cropX, this.cropY + this.cropHeight },
+            { this.cropX + this.cropWidth, this.cropY + this.cropHeight }
+        };
+
+        if (this.hasCropSelection() == false)
+        {
+            return -1;
+        }
+
+        for (int i = 0; i < corners.length; i++)
+        {
+            if (Math.abs(x - corners[i][0]) <= half && Math.abs(y - corners[i][1]) <= half)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private void updateCropFraming()
+    {
+        this.cropFraming = CaptureCropMath.normalize(this.cropX, this.cropY, this.cropWidth, this.cropHeight,
+                                                      this.getWidth(), this.getHeight());
+    }
+
+    @Override
+    public void setPositionAndSize(int x, int y, int width, int height)
+    {
+        int oldWidth = this.getWidth();
+        int oldHeight = this.getHeight();
+
+        if (oldWidth > 0 && oldHeight > 0 && width > 0 && height > 0 &&
+            (width != oldWidth || height != oldHeight))
+        {
+            if (this.cropFraming != null)
+            {
+                int[] bounds = CaptureCropMath.bounds(this.cropFraming, this.cropAspect, width, height);
+                this.cropX = bounds[0];
+                this.cropY = bounds[1];
+                this.cropWidth = bounds[2];
+                this.cropHeight = bounds[3];
+            }
+
+            this.dragging = false;
+        }
+
+        super.setPositionAndSize(x, y, width, height);
+
+        if (this.cameraInitialized && this.previewRenderer != null && width > 0 && height > 0 &&
+            (width != this.lastFitWidth || height != this.lastFitHeight))
+        {
+            this.defaultDistance = this.previewRenderer.getDefaultDistance(Configs.Preview.PREVIEW_FOV.getDoubleValue(), this.outputAspect > 0 ? this.outputAspect : (double) width / height);
+
+            if (this.usingPreset)
+            {
+                this.distance = this.defaultDistance;
+                this.maxDistance = this.defaultDistance * 8.0;
+            }
+
+            this.lastFitWidth = width;
+            this.lastFitHeight = height;
+        }
+    }
+
+    public boolean hasCropSelection()
+    {
+        return this.cropWidth >= 4 && this.cropHeight >= 4;
+    }
+
+    private BufferedImage captureOutput(PreviewRenderer renderer, int width, int height, double fov, float yaw, float pitch,
+                                        double distance, double targetX, double targetY, double targetZ,
+                                        boolean crop, boolean transparent, boolean renderTileEntities)
+    {
+        double[] framing = this.cropFraming != null ? this.cropFraming : CaptureCropMath.normalize(
+                this.cropX, this.cropY, this.cropWidth, this.cropHeight, this.getWidth(), this.getHeight());
+        return this.captureOutput(renderer, width, height, fov, yaw, pitch, distance, targetX, targetY, targetZ,
+                crop, transparent, renderTileEntities, framing[0], framing[1], framing[2]);
+    }
+
+    private BufferedImage captureOutput(PreviewRenderer renderer, int width, int height, double fov, float yaw, float pitch,
+                                        double distance, double targetX, double targetY, double targetZ,
+                                        boolean crop, boolean transparent, boolean renderTileEntities,
+                                        double cropCenterX, double cropCenterY, double cropHeight)
+    {
+        return renderer.captureImage(width, height, fov, yaw, pitch, distance, targetX, targetY, targetZ,
+                renderTileEntities, transparent, crop ? cropCenterX : 0.0, crop ? cropCenterY : 0.0,
+                crop ? cropHeight : 1.0);
+    }
+
+    private void renderCropOverlay(int x, int y)
+    {
+        int frameX = this.cropX;
+        int frameY = this.cropY;
+        int frameWidth = this.cropWidth;
+        int frameHeight = this.cropHeight;
+
+        if (this.cropSelecting == false)
+        {
+            if (this.outputAspect <= 0)
+            {
+                return;
+            }
+
+            frameWidth = Math.min(this.getWidth(), (int) Math.round(this.getHeight() * this.outputAspect));
+            frameHeight = Math.min(this.getHeight(), (int) Math.round(this.getWidth() / this.outputAspect));
+            frameX = (this.getWidth() - frameWidth) / 2;
+            frameY = (this.getHeight() - frameHeight) / 2;
+        }
+
+        if (frameWidth < 1 || frameHeight < 1)
+        {
+            return;
+        }
+
+        int left = x + frameX;
+        int top = y + frameY;
+        int right = left + frameWidth;
+        int bottom = top + frameHeight;
+        float z = this.getZ() + 3f;
+
+        if (this.cropSelecting)
+        {
+            ShapeRenderUtils.renderRectangle(left, top, z, frameWidth, frameHeight, 0x303080FF);
+        }
+
+        ShapeRenderUtils.renderRectangle(left, top, z + 0.1f, frameWidth, 1, 0xFF70A8FF);
+        ShapeRenderUtils.renderRectangle(left, bottom - 1, z + 0.1f, frameWidth, 1, 0xFF70A8FF);
+        ShapeRenderUtils.renderRectangle(left, top, z + 0.1f, 1, frameHeight, 0xFF70A8FF);
+        ShapeRenderUtils.renderRectangle(right - 1, top, z + 0.1f, 1, frameHeight, 0xFF70A8FF);
+
+        if (this.cropSelecting && this.hasCropSelection())
+        {
+            int half = CROP_HANDLE_SIZE / 2;
+            ShapeRenderUtils.renderRectangle(left - half, top - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
+            ShapeRenderUtils.renderRectangle(right - half, top - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
+            ShapeRenderUtils.renderRectangle(left - half, bottom - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
+            ShapeRenderUtils.renderRectangle(right - half, bottom - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
+        }
     }
 
     public void close()
     {
+        this.cancelGifExport();
+        this.pendingCapture = null;
+
         if (this.fbo != null)
         {
             this.fbo.deleteFramebuffer();
