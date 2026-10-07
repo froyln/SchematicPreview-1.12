@@ -81,8 +81,12 @@ subagents for the requested Orca workers.
 ### Game testing boundaries
 
 - Use only `/home/froyln/.local/share/PrismLauncher/instances/1.12.2-ai-masabehavior`.
-  The local world **`test`** is authorized. Never use the normal `1.12.2` instance,
-  any other save, Multiplayer, or the user's server (including localhost:25565).
+  This is the only authorized Minecraft instance: never launch, modify, install
+  mods into, or control any other instance, including the normal `1.12.2` instance.
+  Only its local world **`test`** is authorized for testing. Never open or modify
+  the user's personal single-player world/server, any other save, Multiplayer,
+  or the user's server (including localhost:25565). This prohibition includes
+  single-player integrated servers; a personal world is never a test environment.
   Give every runtime worker these same boundaries explicitly.
 - Use a network namespace for the test client: `bwrap --unshare-net --dev-bind / /
   --proc /proc ...`. Run Prism with `--launch 1.12.2-ai-masabehavior --offline
