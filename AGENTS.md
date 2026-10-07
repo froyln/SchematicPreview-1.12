@@ -74,9 +74,97 @@ subagents for the requested Orca workers.
   rendered terminal screens for TUI state and bounded worker output for reports.
 - Process every orchestration message in a delivery before acknowledging it.
   Wait for workers, review their actual patches and evidence, then release settled
-  workers. An external terminal may make `worker-stop` return `stop_unknown`:
-  close the exact terminal with `terminal close --terminal <handle>` and verify
-  the result. Do not report a worker stopped from an acceptance receipt alone.
+  workers. For `stop_unknown`, `release_unknown`, or `release_pending`, follow
+  the receipt's recovery action and the version-matched recovery guide. Never
+  substitute `terminal close` for supervised lifecycle recovery. Operator-created
+  unsupervised terminals have separate ownership; close one only with positive
+  identification and the applicable guide's permission. Input acceptance is not
+  proof of process exit.
+
+### Executable coordinator procedure and prompt-delivery recovery
+
+Use the **orca-cli** and **orchestration** skills, including their local stubs,
+not just the examples below. These instructions supplement the version-matched
+guide; they do not override its lifecycle authority. Placeholder values below
+must come from current receipts. Never copy an old Run, Task, or terminal ID.
+
+1. Read both guides and `orca-ide status --json`. Discover the repo/worktree and
+   coordinator terminal. Create/bind one Run for the requested objective; pass
+   `--run <run_id>` explicitly when commands run outside its bound terminal.
+2. Give each task its target, change, constraints, file ownership, and observable
+   acceptance. Include **OpenCode only**, the game boundaries below, and the
+   instruction to read this checkout's `AGENTS.md` and `plan.md`. Do not point
+   workers at old recovery worktrees when committed files exist in their checkout.
+3. Start each independent task once, using the project's current committed base:
+
+   ```text
+   orca-ide orchestration worker-start --run <run_id> --spec "<self-contained task>" --worktree new-child --agent opencode --name <task-name> --json
+   ```
+
+   Record Task ID, Dispatch ID, worktree ID/path, terminal handle, request ID,
+   and the complete start receipt. Do not also create another OpenCode terminal.
+   A nonzero exit requires inspection of `failedStage`, `residualResources`,
+   and `references/recovery-and-cleanup.md` before any retry.
+4. Verify actual delivery using the same terminal/dispatch:
+
+   ```text
+   orca-ide terminal read --terminal <handle> --screen --json
+   orca-ide orchestration worker-show --dispatch <dispatch_id> --json
+   orca-ide orchestration worker-read --dispatch <dispatch_id> --limit 50 --json
+   ```
+
+   `accepted: true` alone means input was accepted. `draft` is UI composer text,
+   not submitted terminal output. Read `source`: `screen-unavailable` is a
+   fallback stream, not visual evidence. A visible submitted prompt, worker tool
+   activity, or `turn_started` proves more than an empty OpenCode start page.
+5. If the screen proves the **full task is already in the input composer** and
+   the agent is idle, submit that existing draft with one bare Enter:
+
+   ```text
+   orca-ide terminal send --terminal <handle> --enter --json
+   ```
+
+   Then inspect the screen again. Bare Enter does not itself prove a started
+   turn. Do not paste the task a second time. If the composer is empty or the
+   view is ambiguous, do not send Enter or resend blindly: inspect the original
+   request/dispatch and follow its recovery action. A timeout is not evidence
+   that the agent exited.
+6. A **Permission required** screen means the worker has started and is waiting
+   for a decision, not that prompt delivery failed. Inspect the requested path
+   and operation. Prefer supplying needed context inside the worker checkout
+   over granting access to old worktrees. Approve once only for task-authorized
+   access; never grant personal-world, other-instance, or server access. Inspect
+   the new screen after each response. Do not assume an unchanged output tail
+   means a dead worker.
+7. If normal injection genuinely cannot deliver a prompt, load
+   `references/low-level-topology.md` and inspect `dispatch --help` and
+   `terminal send --help`. The documented expressiveness-gap route is an
+   operator-created, ready OpenCode terminal in an isolated Orca worktree,
+   `dispatch --task <task_id> --to <handle> --run <run_id> --return-preamble --json`
+   **without `--inject`**, then `terminal send --text "<exact returned worker
+   preamble and task>" --enter --wait-submit 10 --json`. Use the returned live
+   lifecycle context intact. This route is unsupervised process ownership;
+   dispatch does not retroactively own that terminal. It must not duplicate an
+   active attempt or bypass a retry/depth limit. Check authority and settle the
+   previous attempt through the recovery guide before considering this route.
+   Never manufacture `worker_done` on a worker's behalf to clear an active row.
+8. Observe accepted prompts rather than resending them. For ambiguous transport
+   failures, use `request-show` / the exact original command with its reported
+   `--retry-request` according to the guide. `--wait-submit` observes a send;
+   it does not repair a missing prompt. Never launch Luna/Codex/Sol as a fallback.
+   After one failed delivery, investigate before consuming another attempt.
+   Three failed attempts circuit-break a Task: do not evade that with a new Run.
+9. Wait in bounded intervals, process all delivered questions/completions before
+   acknowledgment, inspect actual diffs, and request corrections through the
+   same authoritative worker. Build only when implementation verification is
+   in scope. Integrate reviewed work and release accepted settled workers.
+   End with completed tasks, evidence, and any unresolved lifecycle state.
+
+Local diagnostic example (2026-10-06): the panel OpenCode worker showed **Build ·
+Big Pickle**, had read `PreviewWidget.java`, and was requesting external access
+to `renderer-recovery/plan.md`. That is a permission stall after successful
+delivery, not an empty-start-page failure. Paths/handles from that observation
+are historical; discover current state instead of replaying them.
 
 ### Game testing boundaries
 
