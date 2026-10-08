@@ -225,6 +225,28 @@ OpenCode and Codex Luna.
 
 ### Game testing boundaries
 
+**Use the existing instance, never create an instance.** These rules apply to
+the coordinator and every worker, regardless of agent/model:
+
+- Existing Prism instance ID: **`1.12.2-ai-masabehavior`**.
+- Exact existing instance directory:
+  `/home/froyln/.local/share/PrismLauncher/instances/1.12.2-ai-masabehavior`.
+- Exact game directory:
+  `/home/froyln/.local/share/PrismLauncher/instances/1.12.2-ai-masabehavior/minecraft`.
+- Only authorized world: **`test`** inside that game directory's `saves/`.
+- Never create, clone, import, duplicate, rename, or recreate a Minecraft/Prism
+  instance. Never create a temporary instance, alternate launcher root containing
+  instance metadata, or replacement game directory. Do not copy `instance.cfg`,
+  `mmc-pack.json`, or worlds into another location to launch them.
+- If this exact instance or its `test` world is missing, or launching it safely
+  is blocked, stop runtime testing and report the blocker. Do not create a
+  substitute. Code/documentation work may continue independently.
+- Orca Git worktrees are code checkouts, **not Minecraft instances**. A worker
+  must not run `./gradlew runClient` or launch a worktree's `minecraft/` directory;
+  those create/use another game environment. Build in worktrees, test only in
+  the existing instance above. Coordinate access: only one runtime worker may
+  control that instance at a time.
+
 - Use only `/home/froyln/.local/share/PrismLauncher/instances/1.12.2-ai-masabehavior`.
   This is the only authorized Minecraft instance: never launch, modify, install
   mods into, or control any other instance, including the normal `1.12.2` instance.
@@ -237,13 +259,13 @@ OpenCode and Codex Luna.
   --proc /proc ...`. Run Prism with `--launch 1.12.2-ai-masabehavior --offline
   SchematicPreviewQA`; omit `--server`. Verify the Java PID's working directory,
   `/proc/<pid>/ns/net`, and an empty `/proc/<pid>/net/route` before GUI input.
-- Avoid forwarding to the user's existing Prism process: create a private Prism
-  root and private `XDG_RUNTIME_DIR` with `mktemp -d`, pass `--dir`, and include
-  only the isolated instance. Keep its instance directory real: a symlink for
-  the entire instance failed native-library extraction. Copy its launcher
-  metadata and link its `minecraft` directory to the authorized isolated gameDir;
-  shared cached libraries/assets can be linked. This is network/process isolation,
-  not filesystem isolation of that gameDir.
+- Launch from the existing Prism root
+  `/home/froyln/.local/share/PrismLauncher` with the exact existing instance ID.
+  The previous workaround using a temporary Prism root and copied instance
+  metadata is **no longer authorized**. A private `XDG_RUNTIME_DIR` may isolate
+  launcher IPC, but must not contain a new instance or copied launcher metadata.
+  If forwarding to an existing Prism process would defeat network isolation,
+  report the blocker rather than creating another launcher root/instance.
 - The previous working test display was X11 `DISPLAY=:1` with
   `QT_QPA_PLATFORM=xcb` and `WAYLAND_DISPLAY` unset for Prism. Discover the current
   display/window rather than assuming IDs persist. If CUA inventory is empty,
