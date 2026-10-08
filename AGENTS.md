@@ -108,6 +108,13 @@ must come from current receipts. Never copy an old Run, Task, or terminal ID.
    and the complete start receipt. Do not also create another OpenCode terminal.
    A nonzero exit requires inspection of `failedStage`, `residualResources`,
    and `references/recovery-and-cleanup.md` before any retry.
+   **Local OpenCode terminal requirement:** immediately reveal/mount the exact
+   returned agent terminal with `orca-ide terminal switch --terminal <handle>
+   --json`, then inspect it. Background creation can leave a terminal with
+   `paneRuntimeId: -1`; accepted injection into that state has been observed to
+   leave OpenCode's composer empty. Do not equate the start receipt's `ready`
+   or `input_accepted` with a delivered task. Switching mounts the pane; it does
+   not by itself replay or submit the lost/unconfirmed prompt.
 4. Verify actual delivery using the same terminal/dispatch:
 
    ```text
@@ -132,6 +139,9 @@ must come from current receipts. Never copy an old Run, Task, or terminal ID.
    view is ambiguous, do not send Enter or resend blindly: inspect the original
    request/dispatch and follow its recovery action. A timeout is not evidence
    that the agent exited.
+   If the pane was unmounted, switch to it and repeat the screen/worker-show
+   reads before diagnosing delivery. Do not stop at "startup screen" without
+   checking pane mounting, request state, and the exact live Dispatch.
 6. A **Permission required** screen means the worker has started and is waiting
    for a decision, not that prompt delivery failed. Inspect the requested path
    and operation. Prefer supplying needed context inside the worker checkout
@@ -144,8 +154,8 @@ must come from current receipts. Never copy an old Run, Task, or terminal ID.
    `terminal send --help`. The documented expressiveness-gap route is an
    operator-created, ready OpenCode terminal in an isolated Orca worktree,
    `dispatch --task <task_id> --to <handle> --run <run_id> --return-preamble --json`
-   **without `--inject`**, then `terminal send --text "<exact returned worker
-   preamble and task>" --enter --wait-submit 10 --json`. Use the returned live
+   **without `--inject`**, then deliver the returned prompt using the staged
+   input procedure below. Use the returned live
    lifecycle context intact. This route is unsupervised process ownership;
    dispatch does not retroactively own that terminal. It must not duplicate an
    active attempt or bypass a retry/depth limit. Check authority and settle the
@@ -189,6 +199,38 @@ Local configuration lives in `~/.config/opencode/` (`opencode.json` /
 actual selected model in its rendered screen; the observed working selection
 was **Build · Big Pickle**. Do not infer that from the launcher name alone.
 Use the prompt-delivery procedure above, including draft and permission checks.
+
+**Staged OpenCode input (first delivery on a ready, mounted terminal):** use
+this for the documented manual dispatch route, not to blindly replay an already
+accepted injection. Reveal the terminal first and establish its readiness under
+the installed guide. Keep the exact returned worker preamble plus task intact.
+
+```text
+orca-ide terminal switch --terminal <handle> --json
+orca-ide terminal read --terminal <handle> --screen --json
+orca-ide terminal send --terminal <handle> --text "<exact live preamble and task>" --json
+orca-ide terminal read --terminal <handle> --screen --json
+```
+
+Only after the full text is visibly present in the composer:
+
+```text
+orca-ide terminal send --terminal <handle> --enter --json
+orca-ide terminal read --terminal <handle> --screen --json
+```
+
+Splitting text and Enter makes both insertion and submission observable. If
+text never appears, the input path is broken: more Enter presses or readiness
+retries cannot repair it. Preserve the receipt/request ID and inspect transport
+recovery before another send. Require a submitted user message plus worker
+activity before reporting success. Do not claim this recipe guarantees delivery
+on every Orca/OpenCode version; report the failed stage and actual evidence.
+
+Observed on 2026-10-07: an accepted OpenCode dispatch had an empty startup
+composer and `paneRuntimeId: -1`. `terminal switch` changed it to `1`, but the
+composer remained empty. Mounting is a necessary diagnostic step in that case,
+not proof the original prompt was delivered. No task was resent during this
+inspection. Never present this observation as a verified end-to-end recovery.
 
 **Codex Luna (when the user permits Luna):** the local Codex configuration
 currently selects `gpt-6-luna` with `medium` reasoning. Use explicit launch
