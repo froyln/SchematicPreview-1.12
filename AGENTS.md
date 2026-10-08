@@ -255,9 +255,12 @@ the coordinator and every worker, regardless of agent/model:
   or the user's server (including localhost:25565). This prohibition includes
   single-player integrated servers; a personal world is never a test environment.
   Give every runtime worker these same boundaries explicitly.
+- The user's existing configured Prism/Minecraft account is authorized for this
+  instance. Use that account; do not force `--offline`, invent another identity,
+  switch accounts, or change account settings.
 - Use a network namespace for the test client: `bwrap --unshare-net --dev-bind / /
-  --proc /proc ...`. Run Prism with `--launch 1.12.2-ai-masabehavior --offline
-  SchematicPreviewQA`; omit `--server`. Verify the Java PID's working directory,
+  --proc /proc ...`. Run Prism with `--launch 1.12.2-ai-masabehavior`;
+  omit `--server`. Verify the Java PID's working directory,
   `/proc/<pid>/ns/net`, and an empty `/proc/<pid>/net/route` before GUI input.
 - Launch from the existing Prism root
   `/home/froyln/.local/share/PrismLauncher` with the exact existing instance ID.
