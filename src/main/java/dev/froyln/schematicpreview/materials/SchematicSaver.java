@@ -71,6 +71,13 @@ public final class SchematicSaver
             return false;
         }
 
+        if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 ||
+            name.indexOf(':') >= 0 || name.indexOf('\0') >= 0)
+        {
+            MessageDispatcher.error().translate("malilib.message.error.illegal_characters_in_file_name", name);
+            return false;
+        }
+
         boolean success = schematic.writeToFile(dir, name, false);
 
         if (success)
