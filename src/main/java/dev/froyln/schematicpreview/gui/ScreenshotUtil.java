@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
@@ -43,10 +44,35 @@ public final class ScreenshotUtil
             // Not FileNameUtils.generateSimpleSafeFileName: that lowercases the name.
             String name = FileNameUtils.getFileNameWithoutExtension(schematicPath.getFileName().toString())
                                        .replaceAll("[^A-Za-z0-9_-]", "_");
-            File file = dir.resolve(name + "_" + FileNameUtils.getDateTimeString() + ".png").toFile();
+            String stem = name + "_" + FileNameUtils.getDateTimeString();
+            Path file = dir.resolve(stem + ".png");
 
-            ImageIO.write(image, "png", file);
-            return file;
+            for (int suffix = 1; ; ++suffix)
+            {
+                try
+                {
+                    Files.createFile(file);
+                    break;
+                }
+                catch (FileAlreadyExistsException e)
+                {
+                    file = dir.resolve(stem + "_" + suffix + ".png");
+                }
+            }
+
+            boolean written = false;
+            try
+            {
+                written = ImageIO.write(image, "png", file.toFile());
+                return written ? file.toFile() : null;
+            }
+            finally
+            {
+                if (written == false)
+                {
+                    Files.deleteIfExists(file);
+                }
+            }
         }
         catch (IOException e)
         {
