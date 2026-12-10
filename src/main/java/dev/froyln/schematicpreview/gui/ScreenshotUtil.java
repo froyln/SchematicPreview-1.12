@@ -8,14 +8,14 @@ import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
 
@@ -29,6 +29,8 @@ import fi.dy.masa.malilib.util.FileNameUtils;
  */
 public final class ScreenshotUtil
 {
+    private static final AtomicBoolean COPYING = new AtomicBoolean();
+
     private ScreenshotUtil()
     {
     }
@@ -80,7 +82,33 @@ public final class ScreenshotUtil
         }
     }
 
-    public static boolean copyToClipboard(BufferedImage image)
+    public static void copyToClipboard(BufferedImage image, Consumer<Boolean> onComplete)
+    {
+        if (COPYING.compareAndSet(false, true) == false)
+        {
+            onComplete.accept(false);
+            return;
+        }
+
+        Thread worker = new Thread(() -> {
+            boolean copied = false;
+
+            try
+            {
+                copied = copyToClipboard(image);
+            }
+            finally
+            {
+                boolean result = copied;
+                COPYING.set(false);
+                Minecraft.getMinecraft().addScheduledTask(() -> onComplete.accept(result));
+            }
+        }, "SchematicPreview-Clipboard");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private static boolean copyToClipboard(BufferedImage image)
     {
         if (System.getenv("WAYLAND_DISPLAY") != null && copyViaWlCopy(image))
         {
@@ -106,33 +134,52 @@ public final class ScreenshotUtil
      */
     private static boolean copyViaWlCopy(BufferedImage image)
     {
+        Path png = null;
+        Process process = null;
+
         try
         {
-            ByteArrayOutputStream png = new ByteArrayOutputStream();
-            ImageIO.write(image, "png", png);
+            png = Files.createTempFile("schematicpreview-clipboard-", ".png");
 
-            // Discard output: an unread pipe would block the child.
-            Process process = new ProcessBuilder("wl-copy", "--type", "image/png")
+            if (ImageIO.write(image, "png", png.toFile()) == false)
+            {
+                return false;
+            }
+
+            process = new ProcessBuilder("wl-copy", "--type", "image/png")
+                    .redirectInput(png.toFile())
                     .redirectErrorStream(true)
                     .redirectOutput(new File("/dev/null"))
                     .start();
 
-            try (OutputStream stdin = process.getOutputStream())
-            {
-                png.writeTo(stdin);
-            }
-
-            if (process.waitFor(10, TimeUnit.SECONDS) == false)
-            {
-                process.destroyForcibly();
-                return false;
-            }
-
-            return process.exitValue() == 0;
+            return process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0;
         }
-        catch (IOException | InterruptedException e)
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        catch (IOException e)
         {
             return false;
+        }
+        finally
+        {
+            if (process != null && process.isAlive())
+            {
+                process.destroyForcibly();
+            }
+
+            if (png != null)
+            {
+                try
+                {
+                    Files.deleteIfExists(png);
+                }
+                catch (IOException ignored)
+                {
+                }
+            }
         }
     }
 

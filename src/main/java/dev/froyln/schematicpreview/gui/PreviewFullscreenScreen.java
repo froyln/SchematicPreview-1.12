@@ -462,8 +462,8 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private void onCopy()
     {
-        this.requestSizedImage(image -> {
-            if (ScreenshotUtil.copyToClipboard(image))
+        this.requestSizedImage(image -> ScreenshotUtil.copyToClipboard(image, copied -> {
+            if (copied)
             {
                 MessageDispatcher.success().translate("schematicpreview.message.image_copied");
             }
@@ -471,7 +471,7 @@ public class PreviewFullscreenScreen extends BaseScreen
             {
                 MessageDispatcher.error().translate("schematicpreview.message.screenshot_failed");
             }
-        });
+        }));
     }
 
     @Override
