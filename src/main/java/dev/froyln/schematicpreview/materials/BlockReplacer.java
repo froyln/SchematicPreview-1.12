@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 import javax.annotation.Nullable;
+import org.apache.commons.lang3.tuple.Pair;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.ITileEntityProvider;
@@ -23,6 +24,9 @@ import fi.dy.masa.litematica.schematic.ISchematic;
 import fi.dy.masa.litematica.schematic.ISchematicRegion;
 import fi.dy.masa.litematica.schematic.SchematicMetadata;
 import fi.dy.masa.litematica.schematic.container.ILitematicaBlockStateContainer;
+import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
+import fi.dy.masa.litematica.schematic.util.SchematicUtils;
+import fi.dy.masa.malilib.util.position.LayerRange;
 
 /**
  * Replaces every block state a material list row stands for, across the given regions, with
@@ -46,13 +50,14 @@ public final class BlockReplacer
     }
 
     public static long replace(ItemStack oldStack, Block newBlock, int newMeta,
-                               ISchematic schematic, Collection<String> regionNames)
+                               ISchematic schematic, Collection<String> regionNames, @Nullable SchematicPlacement placement)
     {
         MaterialCache cache = MaterialCache.getInstance();
         // MaterialCache.getItems() rebuilds its list on every call; memoize per state.
         Map<IBlockState, Boolean> matches = new IdentityHashMap<>();
         IBlockState newBase = newBlock.getStateFromMeta(newMeta);
         long count = 0;
+        LayerRange layerRange = placement != null ? DataManager.getRenderLayerRange().copy() : null;
 
         for (String regionName : regionNames)
         {
@@ -64,14 +69,31 @@ public final class BlockReplacer
             }
 
             ILitematicaBlockStateContainer container = region.getBlockStateContainer();
-            ContainerAccessors.forceRealResizeOnOverflow(container);
             Vec3i size = container.getSize();
+            Vec3i min = BlockPos.ORIGIN;
+            Vec3i max = new Vec3i(size.getX() - 1, size.getY() - 1, size.getZ() - 1);
 
-            for (int y = 0; y < size.getY(); ++y)
+            if (placement != null)
             {
-                for (int z = 0; z < size.getZ(); ++z)
+                Pair<Vec3i, Vec3i> bounds = SchematicUtils.getLayerRangeClampedSubRegion(layerRange,
+                        placement, placement.getRelativeSubRegionPlacement(regionName), region.getSize());
+
+                if (bounds == null)
                 {
-                    for (int x = 0; x < size.getX(); ++x)
+                    continue;
+                }
+
+                min = bounds.getLeft();
+                max = bounds.getRight();
+            }
+
+            ContainerAccessors.forceRealResizeOnOverflow(container);
+
+            for (int y = min.getY(); y <= max.getY(); ++y)
+            {
+                for (int z = min.getZ(); z <= max.getZ(); ++z)
+                {
+                    for (int x = min.getX(); x <= max.getX(); ++x)
                     {
                         IBlockState state = container.getBlockState(x, y, z);
 

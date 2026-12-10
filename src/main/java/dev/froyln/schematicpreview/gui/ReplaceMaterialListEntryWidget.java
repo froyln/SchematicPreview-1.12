@@ -11,6 +11,8 @@ import fi.dy.masa.litematica.materials.MaterialListEntry;
 import fi.dy.masa.litematica.materials.MaterialListPlacement;
 import fi.dy.masa.litematica.materials.MaterialListSchematic;
 import fi.dy.masa.litematica.schematic.ISchematic;
+import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
+import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement;
 import fi.dy.masa.malilib.gui.BaseScreen;
 import fi.dy.masa.malilib.gui.widget.button.GenericButton;
 import fi.dy.masa.malilib.gui.widget.list.entry.DataListEntryWidgetData;
@@ -64,6 +66,7 @@ public class ReplaceMaterialListEntryWidget extends MaterialListEntryWidget
     {
         ISchematic schematic;
         Collection<String> regionNames;
+        SchematicPlacement placement = null;
 
         if (this.materialList instanceof MaterialListSchematic)
         {
@@ -73,12 +76,13 @@ public class ReplaceMaterialListEntryWidget extends MaterialListEntryWidget
         }
         else
         {
-            schematic = MaterialListAccessors.getSchematic((MaterialListPlacement) this.materialList);
-            regionNames = schematic.getRegionNames();
+            placement = MaterialListAccessors.getPlacement((MaterialListPlacement) this.materialList);
+            schematic = placement.getSchematic();
+            regionNames = placement.getSubRegionBoxes(SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED).keySet();
         }
 
         Block newBlock = Block.getBlockFromItem(newStack.getItem());
-        long count = BlockReplacer.replace(oldStack, newBlock, newStack.getMetadata(), schematic, regionNames);
+        long count = BlockReplacer.replace(oldStack, newBlock, newStack.getMetadata(), schematic, regionNames, placement);
 
         this.materialList.reCreateMaterialList();
         this.listWidget.refreshEntries();

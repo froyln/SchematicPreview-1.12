@@ -5,6 +5,7 @@ import com.google.common.collect.ImmutableList;
 import fi.dy.masa.litematica.materials.MaterialListPlacement;
 import fi.dy.masa.litematica.materials.MaterialListSchematic;
 import fi.dy.masa.litematica.schematic.ISchematic;
+import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 
 import dev.froyln.schematicpreview.mixin.MaterialListPlacementAccessor;
 import dev.froyln.schematicpreview.mixin.MaterialListSchematicAccessor;
@@ -30,8 +31,8 @@ public final class MaterialListAccessors
         return ((MaterialListSchematicAccessor) materialList).schematicpreview$getRegions();
     }
 
-    public static ISchematic getSchematic(MaterialListPlacement materialList)
+    public static SchematicPlacement getPlacement(MaterialListPlacement materialList)
     {
-        return ((MaterialListPlacementAccessor) materialList).schematicpreview$getPlacement().getSchematic();
+        return ((MaterialListPlacementAccessor) materialList).schematicpreview$getPlacement();
     }
 }
