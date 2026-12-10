@@ -56,7 +56,7 @@ public final class SchematicSaver
 
     private static void overwrite(ISchematic schematic, Path file, String name)
     {
-        if (schematic.writeToFile(file, true))
+        if (SchematicFileWriter.overwrite(file, temporary -> schematic.writeToFile(temporary, true)))
         {
             schematic.getMetadata().clearModifiedSinceSaved();
             PreviewCache.invalidate(file);
