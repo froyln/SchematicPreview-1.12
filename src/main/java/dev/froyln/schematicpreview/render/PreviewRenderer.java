@@ -226,7 +226,8 @@ public class PreviewRenderer
         double centerX = fullHeight * cropCenterX;
         double centerY = fullHeight * cropCenterY;
         GL11.glFrustum(centerX - halfWidth, centerX + halfWidth, centerY - halfHeight, centerY + halfHeight,
-                       near, Math.max(16.0, diagonal * 4.0));
+                       near, Math.max(16.0, distance + diagonal + this.getCenter().distanceTo(
+                               new net.minecraft.util.math.Vec3d(targetX, targetY, targetZ))));
 
         GlStateManager.matrixMode(GL11.GL_MODELVIEW);
         GlStateManager.pushMatrix();
