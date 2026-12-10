@@ -126,6 +126,8 @@ public class PreviewFullscreenScreen extends BaseScreen
     protected void reAddActiveWidgets()
     {
         super.reAddActiveWidgets();
+        this.keyboardFocus = null;
+        this.fieldStartValues.clear();
 
         if (this.widget == null)
         {
