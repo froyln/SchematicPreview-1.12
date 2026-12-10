@@ -36,8 +36,17 @@ public final class SchematicFileRevision
 
     public static boolean matches(Path path, @Nullable BasicFileAttributes expected)
     {
-        BasicFileAttributes current = read(path);
-        return expected != null && current != null && expected.size() == current.size() &&
+        return expected != null && sameRevision(expected, read(path));
+    }
+
+    public static boolean sameRevision(@Nullable BasicFileAttributes expected, @Nullable BasicFileAttributes current)
+    {
+        if (expected == null || current == null)
+        {
+            return expected == current;
+        }
+
+        return expected.size() == current.size() &&
                 expected.lastModifiedTime().equals(current.lastModifiedTime()) &&
                 Objects.equals(expected.fileKey(), current.fileKey());
     }

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Iterator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -48,7 +49,7 @@ public final class PreviewCache
 
     private static final Map<Path, CompletableFuture<ISchematic>> SCHEMATICS = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private static final Map<Path, PreviewRenderer> RENDERERS = new HashMap<>();
-    private static final Map<Path, Long> ENTRY_REVISION_CHECKS = new HashMap<>();
+    private static final Map<Path, EntryRevision> ENTRY_REVISION_CHECKS = new HashMap<>();
     private static final Map<Path, SmallPreview> SMALL_PREVIEWS = new LinkedHashMap<>(16, 0.75f, true);
     // Directory -> its first schematic file; malilib rebuilds entry widgets on every scroll.
     private static final Map<Path, DirectoryPreview> FIRST_SCHEMATICS = new HashMap<>();
@@ -91,7 +92,10 @@ public final class PreviewCache
 
     private static CompletableFuture<ISchematic> cacheSchematic(Path file, Function<Path, CompletableFuture<ISchematic>> loader)
     {
-        CompletableFuture<ISchematic> schematic = SCHEMATICS.computeIfAbsent(file, loader);
+        CompletableFuture<ISchematic> schematic = SCHEMATICS.computeIfAbsent(file, path -> {
+            ENTRY_REVISION_CHECKS.put(path, new EntryRevision(SchematicFileRevision.read(path)));
+            return loader.apply(path);
+        });
 
         if (SCHEMATICS.size() > MAX_CACHED_SCHEMATICS)
         {
@@ -156,22 +160,21 @@ public final class PreviewCache
 
         ISchematic schematic = future.getNow(null);
 
-        if (schematic != null)
+        EntryRevision entry = ENTRY_REVISION_CHECKS.get(file);
+        long now = System.nanoTime();
+
+        if (now - entry.checked >= TimeUnit.SECONDS.toNanos(1))
         {
-            long now = System.nanoTime();
-            Long lastCheck = ENTRY_REVISION_CHECKS.get(file);
+            BasicFileAttributes expected = schematic != null ? SchematicFileRevision.get(schematic) : entry.initial;
 
-            if (lastCheck == null || now - lastCheck >= TimeUnit.SECONDS.toNanos(1))
+            if (SchematicFileRevision.sameRevision(expected, SchematicFileRevision.read(file)) == false)
             {
-                if (SchematicFileRevision.matches(file, SchematicFileRevision.get(schematic)) == false)
-                {
-                    invalidate(file);
-                    getSchematic(file);
-                    return false;
-                }
-
-                ENTRY_REVISION_CHECKS.put(file, now);
+                invalidate(file);
+                getSchematic(file);
+                return false;
             }
+
+            entry.checked = now;
         }
 
         if (schematic == null || exceedsEntryVolume(schematic) ||
@@ -237,6 +240,17 @@ public final class PreviewCache
             Iterator<SmallPreview> iterator = SMALL_PREVIEWS.values().iterator();
             iterator.next().close();
             iterator.remove();
+        }
+    }
+
+    private static final class EntryRevision
+    {
+        @Nullable private final BasicFileAttributes initial;
+        private long checked = System.nanoTime() - TimeUnit.SECONDS.toNanos(1);
+
+        private EntryRevision(@Nullable BasicFileAttributes initial)
+        {
+            this.initial = initial;
         }
     }
 
