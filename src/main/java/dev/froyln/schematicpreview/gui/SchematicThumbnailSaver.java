@@ -9,8 +9,6 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.FileTime;
-import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 import fi.dy.masa.litematica.schematic.ISchematic;
@@ -22,6 +20,7 @@ import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 
+import dev.froyln.schematicpreview.materials.SchematicFileRevision;
 import dev.froyln.schematicpreview.materials.SchematicFileWriter;
 import dev.froyln.schematicpreview.render.PreviewCache;
 
@@ -34,43 +33,35 @@ public final class SchematicThumbnailSaver
     {
     }
 
-    @Nullable
-    public static FileStamp stamp(Path file)
-    {
-        try
-        {
-            BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class);
-            return attrs.isRegularFile() ? new FileStamp(attrs.lastModifiedTime(), attrs.size(), attrs.fileKey()) : null;
-        }
-        catch (IOException e)
-        {
-            return null;
-        }
-    }
-
     public static boolean isSupported(Path file, @Nullable ISchematic schematic)
     {
         return schematic != null && file.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".litematic") &&
                file.equals(schematic.getFile());
     }
 
-    public static void confirm(ISchematic schematic, Path file, FileStamp expected, BufferedImage capture,
-                               Consumer<FileStamp> onSaved)
+    public static void confirm(ISchematic schematic, Path file, BufferedImage capture)
     {
+        BasicFileAttributes expected = SchematicFileRevision.get(schematic);
+
+        if (isCurrent(file, expected) == false)
+        {
+            return;
+        }
+
         String key = schematic.getMetadata().getPreviewImagePixelData() == null
                 ? "schematicpreview.message.thumbnail_save_confirm"
                 : "schematicpreview.message.thumbnail_replace_confirm";
         String name = file.getFileName().toString();
         ConfirmActionScreen screen = new ConfirmActionScreen(280,
                 "schematicpreview.gui.thumbnail_save.title",
-                () -> save(schematic, file, expected, capture, onSaved), key, name);
+                () -> save(schematic, file, expected, capture), key, name);
         screen.setParent(GuiUtils.getCurrentScreen());
         BaseScreen.openScreen(PopupScreenCompat.keepPopupSize(screen));
     }
 
-    private static boolean isCurrent(Path file, @Nullable FileStamp expected)
+    private static boolean isCurrent(Path file, @Nullable BasicFileAttributes expected)
     {
-        if (expected != null && expected.equals(stamp(file)))
+        if (SchematicFileRevision.matches(file, expected))
         {
             return true;
         }
@@ -79,8 +70,7 @@ public final class SchematicThumbnailSaver
         return false;
     }
 
-    private static void save(ISchematic schematic, Path file, FileStamp expected, BufferedImage capture,
-                             Consumer<FileStamp> onSaved)
+    private static void save(ISchematic schematic, Path file, BasicFileAttributes expected, BufferedImage capture)
     {
         if (isCurrent(file, expected) == false)
         {
@@ -93,8 +83,7 @@ public final class SchematicThumbnailSaver
                 writeThumbnail(file, temporary, pixels) && isCurrent(file, expected)))
         {
             schematic.getMetadata().setPreviewImagePixelData(pixels);
-            FileStamp updated = stamp(file);
-            if (updated != null) onSaved.accept(updated);
+            SchematicFileRevision.remember(schematic, SchematicFileRevision.read(file));
             PreviewCache.invalidateThumbnail(file);
             MessageDispatcher.success().translate("schematicpreview.message.thumbnail_saved", file.getFileName().toString());
         }
@@ -137,34 +126,5 @@ public final class SchematicThumbnailSaver
         graphics.drawImage(source, 0, 0, SIZE, SIZE, null);
         graphics.dispose();
         return target.getRGB(0, 0, SIZE, SIZE, null, 0, SIZE);
-    }
-    public static final class FileStamp
-    {
-        private final FileTime modified;
-        private final long size;
-        @Nullable private final Object fileKey;
-
-        private FileStamp(FileTime modified, long size, @Nullable Object fileKey)
-        {
-            this.modified = modified;
-            this.size = size;
-            this.fileKey = fileKey;
-        }
-
-        @Override
-        public boolean equals(Object other)
-        {
-            if (this == other) return true;
-            if (other instanceof FileStamp == false) return false;
-            FileStamp stamp = (FileStamp) other;
-            return this.size == stamp.size && this.modified.equals(stamp.modified) &&
-                   java.util.Objects.equals(this.fileKey, stamp.fileKey);
-        }
-
-        @Override
-        public int hashCode()
-        {
-            return java.util.Objects.hash(this.modified, this.size, this.fileKey);
-        }
     }
 }

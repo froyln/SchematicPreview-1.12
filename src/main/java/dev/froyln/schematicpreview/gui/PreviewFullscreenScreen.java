@@ -110,14 +110,12 @@ public class PreviewFullscreenScreen extends BaseScreen
     private int selectedPreset = 6;
     private int lastPresetIndex = 6;
     private boolean gifResultReported;
-    @Nullable private SchematicThumbnailSaver.FileStamp sourceStamp;
-    @Nullable private BufferedImage pendingThumbnail;
+    @Nullable private Runnable pendingThumbnailConfirmation;
     private String statusMessage = "";
 
     public PreviewFullscreenScreen(Path path)
     {
         this.path = path;
-        this.sourceStamp = SchematicThumbnailSaver.stamp(path);
 
         // Solid backdrop instead of malilib's translucent default.
         this.backgroundColor = 0xFF000000;
@@ -413,7 +411,7 @@ public class PreviewFullscreenScreen extends BaseScreen
                 this.copyButton }) widget.setEnabled(settingsLocked == false);
         for (GenericButton button : this.viewButtons) button.setEnabled(settingsLocked == false);
         for (GenericButton button : this.framingButtons) button.setEnabled(settingsLocked == false);
-        this.thumbnailButton.setEnabled(this.sourceStamp != null && SchematicThumbnailSaver.isSupported(
+        this.thumbnailButton.setEnabled(SchematicThumbnailSaver.isSupported(
                 this.path, this.widget != null ? this.widget.getSchematic() : null));
 
         this.syncNumberFields();
@@ -1003,16 +1001,11 @@ public class PreviewFullscreenScreen extends BaseScreen
         super.drawScreen(mouseX, mouseY, partialTicks);
         this.renderKeyboardFocus();
 
-        if (this.pendingThumbnail != null)
+        if (this.pendingThumbnailConfirmation != null)
         {
-            BufferedImage image = this.pendingThumbnail;
-            this.pendingThumbnail = null;
-            ISchematic schematic = this.widget != null ? this.widget.getSchematic() : null;
-            if (this.sourceStamp != null && SchematicThumbnailSaver.isSupported(this.path, schematic))
-            {
-                SchematicThumbnailSaver.confirm(schematic, this.path, this.sourceStamp, image,
-                        updated -> this.sourceStamp = updated);
-            }
+            Runnable confirm = this.pendingThumbnailConfirmation;
+            this.pendingThumbnailConfirmation = null;
+            confirm.run();
         }
 
         GifExportJob job = this.widget != null ? this.widget.getGifExport() : null;
@@ -1255,7 +1248,7 @@ public class PreviewFullscreenScreen extends BaseScreen
     private void onSaveThumbnail()
     {
         ISchematic schematic = this.widget != null ? this.widget.getSchematic() : null;
-        if (this.sourceStamp == null || SchematicThumbnailSaver.isSupported(this.path, schematic) == false)
+        if (SchematicThumbnailSaver.isSupported(this.path, schematic) == false)
         {
             MessageDispatcher.warning().translate("schematicpreview.message.thumbnail_unsupported");
             return;
@@ -1274,7 +1267,7 @@ public class PreviewFullscreenScreen extends BaseScreen
             }
             else
             {
-                this.pendingThumbnail = image;
+                this.pendingThumbnailConfirmation = () -> SchematicThumbnailSaver.confirm(schematic, this.path, image);
             }
         });
     }
