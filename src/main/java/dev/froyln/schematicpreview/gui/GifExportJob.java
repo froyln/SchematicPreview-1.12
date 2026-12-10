@@ -24,7 +24,7 @@ public final class GifExportJob
     private final File output;
     private final File temporary;
     private final int frameCount;
-    private final int delayCentiseconds;
+    private final int fps;
     private volatile boolean finished;
     private volatile boolean cancelled;
     @Nullable private volatile Throwable error;
@@ -37,7 +37,7 @@ public final class GifExportJob
         }
 
         this.frameCount = fps * durationSeconds;
-        this.delayCentiseconds = GifCaptureMath.delayCentiseconds(fps);
+        this.fps = fps;
         String name = FileNameUtils.getFileNameWithoutExtension(schematicPath.getFileName().toString())
                 .replaceAll("[^A-Za-z0-9_-]", "_") + "_" + FileNameUtils.getDateTimeString();
         Path dir = Minecraft.getMinecraft().gameDir.toPath().resolve("screenshots").resolve("schematicpreview");
@@ -147,13 +147,13 @@ public final class GifExportJob
         {
             Files.createDirectories(this.output.toPath().getParent());
 
-            try (GifSequenceWriter writer = new GifSequenceWriter(this.temporary, this.delayCentiseconds))
+            try (GifSequenceWriter writer = new GifSequenceWriter(this.temporary, GifCaptureMath.delayCentiseconds(this.fps)))
             {
                 BufferedImage image;
 
                 while ((image = this.frames.take()) != END)
                 {
-                    writer.write(image);
+                    writer.write(image, GifCaptureMath.frameDelayCentiseconds(this.fps, this.writtenFrames.get()));
                     this.writtenFrames.incrementAndGet();
                 }
             }

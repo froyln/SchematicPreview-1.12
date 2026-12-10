@@ -29,6 +29,13 @@ public final class GifCaptureMath
         return startYaw + 360f * frame / frameCount;
     }
 
+    public static int frameDelayCentiseconds(int fps, int frameIndex)
+    {
+        long start = Math.round(100.0 * frameIndex / fps);
+        long end = Math.round(100.0 * (frameIndex + 1) / fps);
+        return (int) (end - start);
+    }
+
     public static int delayCentiseconds(int fps)
     {
         if (fps < 1 || fps > 30)

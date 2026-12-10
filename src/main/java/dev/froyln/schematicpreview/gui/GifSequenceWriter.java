@@ -56,6 +56,11 @@ public final class GifSequenceWriter implements Closeable
 
     public void write(BufferedImage image) throws IOException
     {
+        this.write(image, this.delayCentiseconds);
+    }
+
+    public void write(BufferedImage image, int delayCentiseconds) throws IOException
+    {
         BufferedImage opaqueImage = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = opaqueImage.createGraphics();
         graphics.setColor(BACKGROUND);
@@ -71,7 +76,7 @@ public final class GifSequenceWriter implements Closeable
         setAttribute(control, "disposalMethod", "none");
         setAttribute(control, "userInputFlag", "FALSE");
         setAttribute(control, "transparentColorFlag", "FALSE");
-        setAttribute(control, "delayTime", Integer.toString(this.delayCentiseconds));
+        setAttribute(control, "delayTime", Integer.toString(delayCentiseconds));
         setAttribute(control, "transparentColorIndex", "0");
 
         if (this.firstFrame)
