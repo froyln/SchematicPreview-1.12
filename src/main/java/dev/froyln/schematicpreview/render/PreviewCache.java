@@ -365,8 +365,6 @@ public final class PreviewCache
         {
             removed.cancel(false);
         }
-        SmallPreview smallPreview = SMALL_PREVIEWS.remove(file);
-        if (smallPreview != null) smallPreview.close();
         SchematicThumbnailCache.invalidate(file);
         invalidateDirectory(file.getParent());
 
@@ -375,6 +373,9 @@ public final class PreviewCache
 
     private static void closeRenderer(Path file)
     {
+        SmallPreview preview = SMALL_PREVIEWS.remove(file);
+        if (preview != null) preview.close();
+
         PreviewRenderer renderer = RENDERERS.remove(file);
 
         if (renderer != null)
