@@ -112,9 +112,10 @@ public final class BlockReplacer
                             }
 
                             BlockPos pos = new BlockPos(x, y, z);
-                            BlockPos companion = newBlock != state.getBlock() ? getCompanion(container, size, pos, state) : null;
+                            boolean replacingMultipart = newBlock != state.getBlock() && isMultipartBase(state);
+                            BlockPos companion = replacingMultipart ? getCompanion(container, size, pos, state) : null;
 
-                            if (companion != null && isWithin(companion, min, max) == false)
+                            if (replacingMultipart && (companion == null || isWithin(companion, min, max) == false))
                             {
                                 continue;
                             }
@@ -237,6 +238,14 @@ public final class BlockReplacer
                 otherState.getValue(BlockBed.PART) == BlockBed.EnumPartType.HEAD &&
                 otherState.getValue(BlockBed.FACING) == state.getValue(BlockBed.FACING);
         return matches ? other : null;
+    }
+
+    private static boolean isMultipartBase(IBlockState state)
+    {
+        Block block = state.getBlock();
+        return block instanceof BlockDoor && state.getValue(BlockDoor.HALF) == BlockDoor.EnumDoorHalf.LOWER ||
+               block instanceof BlockBed && state.getValue(BlockBed.PART) == BlockBed.EnumPartType.FOOT ||
+               block instanceof BlockDoublePlant && state.getValue(BlockDoublePlant.HALF) == BlockDoublePlant.EnumBlockHalf.LOWER;
     }
 
     private static boolean isWithin(BlockPos pos, Vec3i min, Vec3i max)
