@@ -18,6 +18,7 @@ import fi.dy.masa.malilib.gui.util.GuiUtils;
 import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
 import java.util.function.Consumer;
 
+import dev.froyln.schematicpreview.materials.SchematicFileWriter;
 import dev.froyln.schematicpreview.render.PreviewCache;
 
 /** Saves the current render into Litematica's embedded 140x140 metadata image. */
@@ -82,7 +83,7 @@ public final class SchematicThumbnailSaver
         metadata.setTimeModifiedToNow();
         metadata.setModifiedSinceSaved();
 
-        if (schematic.writeToFile(file, true))
+        if (SchematicFileWriter.overwrite(file, temporary -> schematic.writeToFile(temporary, true)))
         {
             metadata.clearModifiedSinceSaved();
             PreviewCache.invalidateThumbnail(file);
