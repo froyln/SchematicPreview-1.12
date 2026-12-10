@@ -405,12 +405,14 @@ public class PreviewRenderer
             int[] pixels = new int[width * height];
             pixelBuffer.get(pixels);
 
-            // GL rows are bottom-to-top; flip.
-            java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            // GL rows are bottom-to-top, and blending into transparent black stores premultiplied RGB.
+            int imageType = transparentBackground ? java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE : java.awt.image.BufferedImage.TYPE_INT_ARGB;
+            java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(width, height, imageType);
+            int[] imagePixels = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
 
             for (int row = 0; row < height; row++)
             {
-                image.setRGB(0, row, width, 1, pixels, (height - 1 - row) * width, width);
+                System.arraycopy(pixels, (height - 1 - row) * width, imagePixels, row * width, width);
             }
 
             return image;
