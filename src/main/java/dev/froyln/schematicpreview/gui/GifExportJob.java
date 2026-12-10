@@ -111,6 +111,11 @@ public final class GifExportJob
         return this.output;
     }
 
+    public boolean hasFrameCapacity()
+    {
+        return this.frames.remainingCapacity() > 0;
+    }
+
     public synchronized boolean offer(BufferedImage image)
     {
         return this.cancelled == false && this.finished == false && this.error == null && this.frames.offer(image);

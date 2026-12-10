@@ -785,6 +785,11 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
+        if (job.hasFrameCapacity() == false)
+        {
+            return;
+        }
+
         double fov = this.gifFov;
         float yaw = this.gifStartYRot + this.gifRotationDirection *
                 (GifCaptureMath.frameYaw(0f, this.gifFramesQueued, frameCount));
