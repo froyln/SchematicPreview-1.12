@@ -411,7 +411,7 @@ public class PreviewFullscreenScreen extends BaseScreen
                 this.copyButton }) widget.setEnabled(settingsLocked == false);
         for (GenericButton button : this.viewButtons) button.setEnabled(settingsLocked == false);
         for (GenericButton button : this.framingButtons) button.setEnabled(settingsLocked == false);
-        this.thumbnailButton.setEnabled(SchematicThumbnailSaver.isSupported(
+        this.thumbnailButton.setEnabled(settingsLocked == false && SchematicThumbnailSaver.isSupported(
                 this.path, this.widget != null ? this.widget.getSchematic() : null));
 
         this.syncNumberFields();
