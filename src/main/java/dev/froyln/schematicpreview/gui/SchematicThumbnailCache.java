@@ -85,7 +85,8 @@ public final class SchematicThumbnailCache
         GlStateManager.enableBlend();
         GlStateManager.color(1f, 1f, 1f, 1f);
         GlStateManager.bindTexture(entry.textureId);
-        Gui.drawModalRectWithCustomSizedTexture(drawX, drawY, 0, 0, drawWidth, drawHeight, imageWidth, imageHeight);
+        Gui.drawScaledCustomSizeModalRect(drawX, drawY, 0, 0, imageWidth, imageHeight,
+                drawWidth, drawHeight, imageWidth, imageHeight);
         GlStateManager.resetColor();
     }
 
