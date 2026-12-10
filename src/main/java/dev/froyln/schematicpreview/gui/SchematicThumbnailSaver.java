@@ -123,7 +123,10 @@ public final class SchematicThumbnailSaver
         Graphics2D graphics = target.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-        graphics.drawImage(source, 0, 0, SIZE, SIZE, null);
+        double scale = SIZE / (double) Math.max(source.getWidth(), source.getHeight());
+        int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
+        graphics.drawImage(source, (SIZE - width) / 2, (SIZE - height) / 2, width, height, null);
         graphics.dispose();
         return target.getRGB(0, 0, SIZE, SIZE, null, 0, SIZE);
     }
