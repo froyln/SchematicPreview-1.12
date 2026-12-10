@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
@@ -110,7 +111,7 @@ public final class SchematicThumbnailCache
             {
                 if (entry != null)
                 {
-                    delete(entry);
+                    delete(ENTRIES.remove(path));
                 }
                 entry = new Entry(path, modified, size, now);
                 ENTRIES.put(path, entry);
@@ -122,6 +123,11 @@ public final class SchematicThumbnailCache
 
             evictOverflow();
             return entry;
+        }
+        catch (RejectedExecutionException e)
+        {
+            // Saturation is temporary. Leave the path uncached so it can retry.
+            return null;
         }
         catch (IOException e)
         {
@@ -183,16 +189,7 @@ public final class SchematicThumbnailCache
             this.modified = modified;
             this.size = size;
             this.lastStat = lastStat;
-            CompletableFuture<java.awt.image.BufferedImage> future;
-            try
-            {
-                future = CompletableFuture.supplyAsync(() -> SchematicThumbnailReader.read(path), LOADER);
-            }
-            catch (java.util.concurrent.RejectedExecutionException ignored)
-            {
-                future = CompletableFuture.completedFuture(null);
-            }
-            this.imageFuture = future;
+            this.imageFuture = CompletableFuture.supplyAsync(() -> SchematicThumbnailReader.read(path), LOADER);
         }
     }
 
