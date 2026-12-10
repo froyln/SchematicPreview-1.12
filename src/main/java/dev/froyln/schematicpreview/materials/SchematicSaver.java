@@ -1,5 +1,6 @@
 package dev.froyln.schematicpreview.materials;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import javax.annotation.Nullable;
@@ -100,7 +101,18 @@ public final class SchematicSaver
         }
 
         String extension = schematic.getType().getFileNameExtension();
-        Path file = dir.resolve(name.endsWith(extension) ? name : name + extension);
+        Path file;
+
+        try
+        {
+            file = dir.resolve(name.endsWith(extension) ? name : name + extension);
+        }
+        catch (InvalidPathException e)
+        {
+            MessageDispatcher.error().translate("malilib.message.error.illegal_characters_in_file_name", name);
+            return false;
+        }
+
         boolean success = SchematicFileWriter.create(file, temporary -> schematic.writeToFile(temporary, true));
 
         if (success)
