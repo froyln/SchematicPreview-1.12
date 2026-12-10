@@ -77,7 +77,14 @@ public final class BlockReplacer
 
                         if (matches.computeIfAbsent(state, s -> requiresItem(cache, s, oldStack)))
                         {
-                            container.setBlockState(x, y, z, buildReplacement(state, newBlock, newBase, newMeta));
+                            IBlockState replacement = buildReplacement(state, newBlock, newBase, newMeta);
+
+                            if (replacement.equals(state))
+                            {
+                                continue;
+                            }
+
+                            container.setBlockState(x, y, z, replacement);
                             ++count;
 
                             if (newBlock != state.getBlock())
