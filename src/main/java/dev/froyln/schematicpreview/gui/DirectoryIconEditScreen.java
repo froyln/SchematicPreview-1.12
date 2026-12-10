@@ -9,6 +9,7 @@ import fi.dy.masa.malilib.gui.BaseTextInputScreen;
 import fi.dy.masa.malilib.gui.widget.button.GenericButton;
 import fi.dy.masa.malilib.gui.widget.util.TextFieldValidator;
 import fi.dy.masa.malilib.util.StringUtils;
+import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
 
 import dev.froyln.schematicpreview.data.DirectoryIconStore;
 import dev.froyln.schematicpreview.data.IconPosition;
@@ -64,13 +65,15 @@ public class DirectoryIconEditScreen extends BaseTextInputScreen
     {
         String itemId = this.textField.getText().trim();
 
-        if (itemId.isEmpty())
+        boolean saved = itemId.isEmpty() ? DirectoryIconStore.remove(this.directory) :
+                DirectoryIconStore.set(this.directory, itemId, this.position);
+
+        if (saved == false)
         {
-            DirectoryIconStore.remove(this.directory);
-            return true;
+            MessageDispatcher.error().translate("schematicpreview.message.directory_icon_save_failed");
         }
 
-        return DirectoryIconStore.set(this.directory, itemId, this.position);
+        return saved;
     }
 
     private void cyclePosition()

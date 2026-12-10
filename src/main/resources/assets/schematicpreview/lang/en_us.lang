@@ -91,6 +91,7 @@ schematicpreview.gui.change_directory_icon.pos=Position: %s
 schematicpreview.position.default=Default
 schematicpreview.position.center=Center
 schematicpreview.position.default_with_schematic=Default + Schematic
+schematicpreview.message.directory_icon_save_failed=Failed to save the directory icon
 schematicpreview.message.invalid_item_id=Unknown item id: %s
 schematicpreview.gui.replace_block=Replace
 schematicpreview.gui.replace_block.title=Replace %s with

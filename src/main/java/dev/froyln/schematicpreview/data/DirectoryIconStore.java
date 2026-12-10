@@ -1,7 +1,11 @@
 package dev.froyln.schematicpreview.data;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import javax.annotation.Nullable;
@@ -69,7 +73,7 @@ public final class DirectoryIconStore
         }
     }
 
-    private static void save()
+    private static boolean save()
     {
         JsonObject root = new JsonObject();
         JsonObject icons = new JsonObject();
@@ -83,7 +87,29 @@ public final class DirectoryIconStore
         }
 
         root.add("icons", icons);
-        JsonUtils.writeJsonToFile(root, getFile());
+        Path file = getFile();
+
+        try
+        {
+            Files.createDirectories(file.getParent());
+            Path temporary = Files.createTempFile(file.getParent(), Reference.MOD_ID + "_icons-", ".tmp");
+
+            try
+            {
+                Files.write(temporary, JsonUtils.GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
+                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return true;
+            }
+            finally
+            {
+                Files.deleteIfExists(temporary);
+            }
+        }
+        catch (IOException e)
+        {
+            org.apache.logging.log4j.LogManager.getLogger(Reference.MOD_ID).warn("Failed to save directory icons", e);
+            return false;
+        }
     }
 
     @Nullable
@@ -93,8 +119,7 @@ public final class DirectoryIconStore
     }
 
     /**
-     * @return false if {@code itemId} isn't a registered item - the caller should not treat the
-     * icon as saved in that case.
+     * @return whether the registered item was successfully saved.
      */
     public static boolean set(Path directory, String itemId, IconPosition position)
     {
@@ -103,17 +128,38 @@ public final class DirectoryIconStore
             return false;
         }
 
-        ICONS.put(keyFor(directory), new Entry(itemId, position));
-        save();
-        return true;
+        String key = keyFor(directory);
+        Entry previous = ICONS.put(key, new Entry(itemId, position));
+
+        if (save())
+        {
+            return true;
+        }
+
+        if (previous != null)
+        {
+            ICONS.put(key, previous);
+        }
+        else
+        {
+            ICONS.remove(key);
+        }
+
+        return false;
     }
 
-    public static void remove(Path directory)
+    public static boolean remove(Path directory)
     {
-        if (ICONS.remove(keyFor(directory)) != null)
+        String key = keyFor(directory);
+        Entry previous = ICONS.remove(key);
+
+        if (previous == null || save())
         {
-            save();
+            return true;
         }
+
+        ICONS.put(key, previous);
+        return false;
     }
 
     private static String keyFor(Path directory)
