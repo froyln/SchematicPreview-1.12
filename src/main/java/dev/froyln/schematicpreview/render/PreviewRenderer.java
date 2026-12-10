@@ -435,6 +435,10 @@ public class PreviewRenderer
         GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
         GL11.glGetInteger(GL11.GL_SCISSOR_BOX, scissor);
         boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        int packAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
+        int packRowLength = GL11.glGetInteger(GL11.GL_PACK_ROW_LENGTH);
+        int packSkipRows = GL11.glGetInteger(GL11.GL_PACK_SKIP_ROWS);
+        int packSkipPixels = GL11.glGetInteger(GL11.GL_PACK_SKIP_PIXELS);
         GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
         try
@@ -449,6 +453,8 @@ public class PreviewRenderer
             // Same read-back as ScreenShotHelper; layout matches TYPE_INT_ARGB directly.
             GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
             GlStateManager.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, 0);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, 0);
             GlStateManager.bindTexture(captureFbo.framebufferTexture);
 
             if (capturePixels == null || capturePixels.capacity() < width * height)
@@ -475,6 +481,10 @@ public class PreviewRenderer
         }
         finally
         {
+            GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, packAlignment);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, packRowLength);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, packSkipRows);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, packSkipPixels);
             Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
             GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
             GL11.glScissor(scissor.get(0), scissor.get(1), scissor.get(2), scissor.get(3));
