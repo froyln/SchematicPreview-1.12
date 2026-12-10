@@ -25,6 +25,7 @@ import org.lwjgl.opengl.GL11;
 
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.gui.SchematicThumbnailCache;
+import dev.froyln.schematicpreview.materials.SchematicFileRevision;
 import fi.dy.masa.litematica.schematic.ISchematic;
 import fi.dy.masa.litematica.schematic.ISchematicRegion;
 import fi.dy.masa.litematica.schematic.SchematicType;
@@ -63,11 +64,27 @@ public final class PreviewCache
     /** Litematica's information widget has already parsed this file. */
     public static void useLoadedSchematic(Path file, ISchematic schematic)
     {
-        CompletableFuture<ISchematic> future = cacheSchematic(file, ignored -> CompletableFuture.completedFuture(schematic));
+        CompletableFuture<ISchematic> previous = SCHEMATICS.get(file);
+        ISchematic cached = previous != null ? previous.getNow(null) : null;
+        boolean fresh = SchematicFileRevision.matches(file, SchematicFileRevision.get(schematic));
 
-        if (future.complete(schematic) == false && future.getNow(null) == null)
+        if (cached != null && SchematicFileRevision.matches(file, SchematicFileRevision.get(cached)))
         {
-            SCHEMATICS.put(file, CompletableFuture.completedFuture(schematic));
+            return;
+        }
+
+        if (previous != null && previous.isDone())
+        {
+            invalidate(file);
+        }
+
+        if (fresh)
+        {
+            cacheSchematic(file, ignored -> CompletableFuture.completedFuture(schematic)).complete(schematic);
+        }
+        else
+        {
+            getSchematic(file);
         }
     }
 
