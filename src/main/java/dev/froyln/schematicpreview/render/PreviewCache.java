@@ -38,7 +38,8 @@ public final class PreviewCache
         return thread;
     });
 
-    private static final Map<Path, CompletableFuture<ISchematic>> SCHEMATICS = new HashMap<>();
+    private static final int MAX_CACHED_SCHEMATICS = 128;
+    private static final Map<Path, CompletableFuture<ISchematic>> SCHEMATICS = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private static final Map<Path, PreviewRenderer> RENDERERS = new HashMap<>();
     // Directory -> its first schematic file; malilib rebuilds entry widgets on every scroll.
     private static final Map<Path, Optional<Path>> FIRST_SCHEMATICS = new HashMap<>();
@@ -52,7 +53,16 @@ public final class PreviewCache
 
     public static CompletableFuture<ISchematic> getSchematic(Path file)
     {
-        return SCHEMATICS.computeIfAbsent(file, PreviewCache::load);
+        CompletableFuture<ISchematic> schematic = SCHEMATICS.computeIfAbsent(file, PreviewCache::load);
+
+        if (SCHEMATICS.size() > MAX_CACHED_SCHEMATICS)
+        {
+            Path oldest = SCHEMATICS.keySet().iterator().next();
+            SCHEMATICS.remove(oldest);
+            closeRenderer(oldest);
+        }
+
+        return schematic;
     }
 
     private static CompletableFuture<ISchematic> load(Path file)
@@ -199,6 +209,11 @@ public final class PreviewCache
         SCHEMATICS.remove(file);
         invalidateDirectory(file.getParent());
 
+        closeRenderer(file);
+    }
+
+    private static void closeRenderer(Path file)
+    {
         PreviewRenderer renderer = RENDERERS.remove(file);
 
         if (renderer != null)
