@@ -9,8 +9,9 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
 
 import org.lwjgl.opengl.GL11;
@@ -32,13 +33,14 @@ import fi.dy.masa.litematica.schematic.SchematicType;
  */
 public final class PreviewCache
 {
-    private static final Executor LOADER = Executors.newSingleThreadExecutor(runnable -> {
+    private static final int MAX_CACHED_SCHEMATICS = 128;
+    private static final ThreadPoolExecutor LOADER = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+            new LinkedBlockingQueue<>(MAX_CACHED_SCHEMATICS + 1), runnable -> {
         Thread thread = new Thread(runnable, "SchematicPreview-Loader");
         thread.setDaemon(true);
         return thread;
     });
 
-    private static final int MAX_CACHED_SCHEMATICS = 128;
     private static final Map<Path, CompletableFuture<ISchematic>> SCHEMATICS = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private static final Map<Path, PreviewRenderer> RENDERERS = new HashMap<>();
     // Directory -> its first schematic file; malilib rebuilds entry widgets on every scroll.
@@ -58,7 +60,7 @@ public final class PreviewCache
         if (SCHEMATICS.size() > MAX_CACHED_SCHEMATICS)
         {
             Path oldest = SCHEMATICS.keySet().iterator().next();
-            SCHEMATICS.remove(oldest);
+            SCHEMATICS.remove(oldest).cancel(false);
             closeRenderer(oldest);
         }
 
@@ -67,7 +69,8 @@ public final class PreviewCache
 
     private static CompletableFuture<ISchematic> load(Path file)
     {
-        return CompletableFuture.supplyAsync(() -> {
+        CompletableFuture<ISchematic> future = new CompletableFuture<>();
+        Runnable task = () -> {
             try
             {
                 ISchematic schematic = SchematicType.tryCreateSchematicFrom(file);
@@ -78,13 +81,21 @@ public final class PreviewCache
                     getBlockCount(schematic);
                 }
 
-                return schematic;
+                future.complete(schematic);
             }
             catch (Throwable t)
             {
-                return null;
+                future.complete(null);
             }
-        }, LOADER);
+        };
+        future.whenComplete((schematic, error) -> {
+            if (future.isCancelled())
+            {
+                LOADER.remove(task);
+            }
+        });
+        LOADER.execute(task);
+        return future;
     }
 
     public static PreviewRenderer getRenderer(Path file, ISchematic schematic)
@@ -206,7 +217,12 @@ public final class PreviewCache
     /** Drops the cached schematic and renderer for {@code file}; call after overwriting it on disk. */
     public static void invalidate(Path file)
     {
-        SCHEMATICS.remove(file);
+        CompletableFuture<ISchematic> removed = SCHEMATICS.remove(file);
+
+        if (removed != null)
+        {
+            removed.cancel(false);
+        }
         invalidateDirectory(file.getParent());
 
         closeRenderer(file);
@@ -242,6 +258,7 @@ public final class PreviewCache
         }
 
         RENDERERS.clear();
+        SCHEMATICS.values().forEach(future -> future.cancel(false));
         SCHEMATICS.clear();
         FIRST_SCHEMATICS.clear();
 
