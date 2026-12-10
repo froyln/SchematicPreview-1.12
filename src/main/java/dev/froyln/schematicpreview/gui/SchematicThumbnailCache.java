@@ -23,7 +23,7 @@ import net.minecraft.client.renderer.texture.TextureUtil;
 public final class SchematicThumbnailCache
 {
     private static final int MAX_ENTRIES = 96;
-    private static final long STAT_INTERVAL_MS = 1000L;
+    private static final long STAT_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(1);
     private static final ThreadPoolExecutor LOADER = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(128), runnable -> {
         Thread thread = new Thread(runnable, "SchematicPreview-ThumbnailLoader");
@@ -94,10 +94,10 @@ public final class SchematicThumbnailCache
     @Nullable
     private static synchronized Entry getEntry(Path path)
     {
-        long now = System.currentTimeMillis();
+        long now = System.nanoTime();
         Entry entry = ENTRIES.get(path);
 
-        if (entry != null && now - entry.lastStat < STAT_INTERVAL_MS)
+        if (entry != null && now - entry.lastStat < STAT_INTERVAL_NANOS)
         {
             return entry;
         }
