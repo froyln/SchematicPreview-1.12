@@ -137,7 +137,8 @@ public final class PreviewCache
 
         ISchematic schematic = future.getNow(null);
 
-        if (schematic == null || getBlockCount(schematic) > Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue())
+        if (schematic == null || exceedsEntryVolume(schematic) ||
+            getBlockCount(schematic) > Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue())
         {
             return false;
         }
@@ -235,6 +236,26 @@ public final class PreviewCache
                 return Optional.empty();
             }
         }).orElse(null);
+    }
+
+    private static boolean exceedsEntryVolume(ISchematic schematic)
+    {
+        long remaining = Configs.Preview.PREVIEW_MAX_VOLUME.getIntegerValue();
+
+        for (ISchematicRegion region : schematic.getRegions().values())
+        {
+            net.minecraft.util.math.Vec3i size = region.getBlockStateContainer().getSize();
+            long layerSize = (long) size.getX() * size.getY();
+
+            if (size.getZ() > 0 && layerSize > remaining / size.getZ())
+            {
+                return true;
+            }
+
+            remaining -= layerSize * size.getZ();
+        }
+
+        return false;
     }
 
     /** Non-air block count from the containers; the file's own {@code TotalBlocks} tag is untrusted. */
