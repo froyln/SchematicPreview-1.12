@@ -21,8 +21,9 @@ final class SchematicThumbnailReader
 
     static BufferedImage read(Path path)
     {
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new LimitedInputStream(
-                new GZIPInputStream(Files.newInputStream(path)), MAX_NBT_BYTES))))
+        try (InputStream file = Files.newInputStream(path);
+             DataInputStream in = new DataInputStream(new BufferedInputStream(new LimitedInputStream(
+                     new GZIPInputStream(file), MAX_NBT_BYTES))))
         {
             if (in.readUnsignedByte() != 10) return null;
             in.readUTF();
