@@ -51,7 +51,12 @@ public class TileEntryWidgetFactory implements ListEntryWidgetFactory
         int gapX = Configs.Menu.ENTRY_GAP_X.getIntegerValue();
         int gapY = Configs.Menu.ENTRY_GAP_Y.getIntegerValue();
         int cellWidth = (this.listWidget.getEntryWidgetWidth() - (columns - 1) * gapX) / columns;
-        int cellHeight = this.type.getHeight(cellWidth);
+        int cellHeight = Math.min(usableSpace, Math.max(1, this.type.getHeight(cellWidth)));
+
+        if (cellWidth <= 0 || cellHeight <= 0)
+        {
+            return;
+        }
         int totalRows = this.getTotalListWidgetCount();
         int usedHeight = 0;
 
