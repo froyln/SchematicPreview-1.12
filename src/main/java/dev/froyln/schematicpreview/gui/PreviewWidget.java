@@ -479,6 +479,12 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
+        if (net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() == false)
+        {
+            PreviewRenderUtils.renderPlaceholder(x, y, width, height, z, "schematicpreview.label.preview.unavailable", ctx);
+            return;
+        }
+
         CompletableFuture<ISchematic> future = PreviewCache.getSchematic(this.path);
 
         if (future.isDone() == false)

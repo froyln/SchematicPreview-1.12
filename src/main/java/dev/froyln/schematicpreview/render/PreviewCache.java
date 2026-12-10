@@ -125,7 +125,7 @@ public final class PreviewCache
      */
     public static boolean renderSmallPreview(Path file, int x, int y, int width, int height, float z)
     {
-        if (width <= 0 || height <= 0)
+        if (width <= 0 || height <= 0 || net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() == false)
         {
             return false;
         }
