@@ -53,9 +53,8 @@ public class PreviewRenderer
 
     private SchematicBlockAccess access;
     private List<BlockPos> tileEntityPositions;
-    // Renderer classes that threw once. Static: the failure is a property of the renderer
-    // (typically "needs a World", which these TEs never have), not of one schematic.
-    private static final Set<Class<?>> TILE_ENTITY_BLACKLIST = new HashSet<>();
+    // Suppress repeated failures at the affected position in this schematic.
+    private final Set<BlockPos> failedTileEntities = new HashSet<>();
 
     private int regionIndex;
     private long cursor;
@@ -79,6 +78,7 @@ public class PreviewRenderer
     public void setup(ISchematic schematic)
     {
         this.access = new SchematicBlockAccess(schematic);
+        this.failedTileEntities.clear();
         this.tileEntityPositions = this.access.getTileEntityPositions();
         this.regionIndex = 0;
         this.cursor = 0;
@@ -628,7 +628,7 @@ public class PreviewRenderer
 
             TileEntity te = this.access.getTileEntity(pos);
 
-            if (te == null || TILE_ENTITY_BLACKLIST.contains(te.getClass()))
+            if (te == null || this.failedTileEntities.contains(pos))
             {
                 continue;
             }
@@ -641,7 +641,7 @@ public class PreviewRenderer
             }
             catch (Throwable t)
             {
-                TILE_ENTITY_BLACKLIST.add(te.getClass());
+                this.failedTileEntities.add(pos);
                 this.recoverFromTileEntityFailure(stackDepth);
             }
         }
