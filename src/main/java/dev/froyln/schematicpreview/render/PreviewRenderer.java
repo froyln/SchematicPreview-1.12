@@ -51,8 +51,8 @@ public class PreviewRenderer
     // (typically "needs a World", which these TEs never have), not of one schematic.
     private static final Set<Class<?>> TILE_ENTITY_BLACKLIST = new HashSet<>();
 
+    private int regionIndex;
     private long cursor;
-    private long totalVolume;
     private boolean tessellationDone;
 
     private final EnumMap<BlockRenderLayer, BufferBuilder> buildingBuffers = new EnumMap<>(BlockRenderLayer.class);
@@ -73,10 +73,9 @@ public class PreviewRenderer
     {
         this.access = new SchematicBlockAccess(schematic);
         this.tileEntityPositions = this.access.getTileEntityPositions();
-        Vec3i size = this.access.getBoxSize();
-        this.totalVolume = (long) size.getX() * size.getY() * size.getZ();
+        this.regionIndex = 0;
         this.cursor = 0;
-        this.tessellationDone = this.totalVolume <= 0;
+        this.tessellationDone = this.access.getRegionCount() == 0;
     }
 
     public boolean isTessellationDone()
@@ -122,24 +121,33 @@ public class PreviewRenderer
 
         Minecraft mc = Minecraft.getMinecraft();
         BlockRendererDispatcher dispatcher = mc.getBlockRendererDispatcher();
-        Vec3i size = this.access.getBoxSize();
-        BlockPos boxMin = this.access.getBoxMin();
-        int sizeX = size.getX();
-        int sizeY = size.getY();
-        long limit = Math.min(this.totalVolume, this.cursor + TESSELLATE_BUDGET_PER_TICK);
+        int visited = 0;
 
-        for (; this.cursor < limit; this.cursor++)
+        while (visited < TESSELLATE_BUDGET_PER_TICK && this.regionIndex < this.access.getRegionCount())
         {
-            long index = this.cursor;
+            Vec3i size = this.access.getRegionSize(this.regionIndex);
+            int sizeX = size.getX();
+            int sizeY = size.getY();
+            long volume = (long) sizeX * sizeY * size.getZ();
+
+            if (this.cursor >= volume)
+            {
+                ++this.regionIndex;
+                this.cursor = 0;
+                continue;
+            }
+
+            ++visited;
+            long index = this.cursor++;
             int x = (int) (index % sizeX);
             index /= sizeX;
             int y = (int) (index % sizeY);
             int z = (int) (index / sizeY);
 
-            BlockPos pos = boxMin.add(x, y, z);
-            IBlockState state = this.access.getBlockState(pos);
+            BlockPos pos = this.access.getRegionMin(this.regionIndex).add(x, y, z);
+            IBlockState state = this.access.getRenderState(this.regionIndex, pos);
 
-            if (state.getBlock() == net.minecraft.init.Blocks.AIR)
+            if (state == null || state.getBlock() == net.minecraft.init.Blocks.AIR)
             {
                 continue;
             }
@@ -157,7 +165,7 @@ public class PreviewRenderer
             dispatcher.renderBlock(state, pos, this.access, buffer);
         }
 
-        if (this.cursor >= this.totalVolume)
+        if (this.regionIndex >= this.access.getRegionCount())
         {
             this.upload();
             this.tessellationDone = true;

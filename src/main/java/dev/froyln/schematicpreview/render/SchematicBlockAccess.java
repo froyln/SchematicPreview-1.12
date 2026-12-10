@@ -73,6 +73,35 @@ public class SchematicBlockAccess implements IBlockAccess
                           this.boxMax.getZ() - this.boxMin.getZ() + 1);
     }
 
+    int getRegionCount()
+    {
+        return this.regions.size();
+    }
+
+    BlockPos getRegionMin(int index)
+    {
+        return this.regions.get(index).min;
+    }
+
+    Vec3i getRegionSize(int index)
+    {
+        return this.regions.get(index).container.getSize();
+    }
+
+    @Nullable
+    IBlockState getRenderState(int regionIndex, BlockPos pos)
+    {
+        for (int i = 0; i < regionIndex; ++i)
+        {
+            if (this.regions.get(i).getBlockState(pos) != null)
+            {
+                return null;
+            }
+        }
+
+        return this.regions.get(regionIndex).getBlockState(pos);
+    }
+
     @Override
     public IBlockState getBlockState(BlockPos pos)
     {
