@@ -5,6 +5,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.util.function.Predicate;
 
 import dev.froyln.schematicpreview.util.FilePublication;
@@ -43,6 +44,11 @@ public final class SchematicFileWriter
 
                 if (overwrite)
                 {
+                    if (Files.getFileAttributeView(destination, PosixFileAttributeView.class) != null)
+                    {
+                        Files.setPosixFilePermissions(temporary, Files.getPosixFilePermissions(destination));
+                    }
+
                     Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 }
                 else
