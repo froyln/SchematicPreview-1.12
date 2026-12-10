@@ -48,6 +48,7 @@ public final class PreviewCache
 
     private static final Map<Path, CompletableFuture<ISchematic>> SCHEMATICS = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private static final Map<Path, PreviewRenderer> RENDERERS = new HashMap<>();
+    private static final Map<Path, Long> ENTRY_REVISION_CHECKS = new HashMap<>();
     private static final Map<Path, SmallPreview> SMALL_PREVIEWS = new LinkedHashMap<>(16, 0.75f, true);
     // Directory -> its first schematic file; malilib rebuilds entry widgets on every scroll.
     private static final Map<Path, Optional<Path>> FIRST_SCHEMATICS = new HashMap<>();
@@ -96,6 +97,7 @@ public final class PreviewCache
         {
             Path oldest = SCHEMATICS.keySet().iterator().next();
             SCHEMATICS.remove(oldest).cancel(false);
+            ENTRY_REVISION_CHECKS.remove(oldest);
             closeRenderer(oldest);
         }
 
@@ -153,6 +155,24 @@ public final class PreviewCache
         }
 
         ISchematic schematic = future.getNow(null);
+
+        if (schematic != null)
+        {
+            long now = System.nanoTime();
+            Long lastCheck = ENTRY_REVISION_CHECKS.get(file);
+
+            if (lastCheck == null || now - lastCheck >= TimeUnit.SECONDS.toNanos(1))
+            {
+                if (SchematicFileRevision.matches(file, SchematicFileRevision.get(schematic)) == false)
+                {
+                    invalidate(file);
+                    getSchematic(file);
+                    return false;
+                }
+
+                ENTRY_REVISION_CHECKS.put(file, now);
+            }
+        }
 
         if (schematic == null || exceedsEntryVolume(schematic) ||
             getBlockCount(schematic) > Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue())
@@ -302,6 +322,7 @@ public final class PreviewCache
     /** Drops the cached schematic and renderer for {@code file}; call after overwriting it on disk. */
     public static void invalidate(Path file)
     {
+        ENTRY_REVISION_CHECKS.remove(file);
         CompletableFuture<ISchematic> removed = SCHEMATICS.remove(file);
 
         if (removed != null)
@@ -355,6 +376,7 @@ public final class PreviewCache
         SMALL_PREVIEWS.clear();
         SCHEMATICS.values().forEach(future -> future.cancel(false));
         SCHEMATICS.clear();
+        ENTRY_REVISION_CHECKS.clear();
         FIRST_SCHEMATICS.clear();
 
         SchematicThumbnailCache.close();
