@@ -1,5 +1,6 @@
 package dev.froyln.schematicpreview.data;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -117,7 +118,7 @@ public final class DirectoryIconStore
 
     private static String keyFor(Path directory)
     {
-        return directory.toAbsolutePath().normalize().toString().replace('\\', '/');
+        return directory.toAbsolutePath().normalize().toString().replace(File.separatorChar, '/');
     }
 
     private static Path getFile()
