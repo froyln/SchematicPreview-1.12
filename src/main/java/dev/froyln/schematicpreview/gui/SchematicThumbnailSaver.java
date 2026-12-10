@@ -4,19 +4,23 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.litematica.schematic.SchematicMetadata;
 import fi.dy.masa.malilib.gui.BaseScreen;
 import fi.dy.masa.malilib.gui.ConfirmActionScreen;
 import fi.dy.masa.malilib.gui.util.GuiUtils;
 import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
-import java.util.function.Consumer;
+
+import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTTagCompound;
 
 import dev.froyln.schematicpreview.materials.SchematicFileWriter;
 import dev.froyln.schematicpreview.render.PreviewCache;
@@ -64,45 +68,64 @@ public final class SchematicThumbnailSaver
         BaseScreen.openScreen(PopupScreenCompat.keepPopupSize(screen));
     }
 
+    private static boolean isCurrent(Path file, @Nullable FileStamp expected)
+    {
+        if (expected != null && expected.equals(stamp(file)))
+        {
+            return true;
+        }
+
+        MessageDispatcher.warning().translate("schematicpreview.message.thumbnail_changed");
+        return false;
+    }
+
     private static void save(ISchematic schematic, Path file, FileStamp expected, BufferedImage capture,
                              Consumer<FileStamp> onSaved)
     {
-        FileStamp current = stamp(file);
-        if (expected.equals(current) == false)
+        if (isCurrent(file, expected) == false)
         {
-            MessageDispatcher.warning().translate("schematicpreview.message.thumbnail_changed");
             return;
         }
 
-        SchematicMetadata metadata = schematic.getMetadata();
-        int[] previousPixels = metadata.getPreviewImagePixelData();
-        long previousModified = metadata.getTimeModified();
-        boolean wasDirty = metadata.wasModifiedSinceSaved();
         int[] pixels = resize(capture);
-        metadata.setPreviewImagePixelData(pixels);
-        metadata.setTimeModifiedToNow();
-        metadata.setModifiedSinceSaved();
 
-        if (SchematicFileWriter.overwrite(file, temporary -> schematic.writeToFile(temporary, true)))
+        if (SchematicFileWriter.overwrite(file, temporary ->
+                writeThumbnail(file, temporary, pixels) && isCurrent(file, expected)))
         {
-            metadata.clearModifiedSinceSaved();
-            PreviewCache.invalidateThumbnail(file);
+            schematic.getMetadata().setPreviewImagePixelData(pixels);
             FileStamp updated = stamp(file);
             if (updated != null) onSaved.accept(updated);
+            PreviewCache.invalidateThumbnail(file);
             MessageDispatcher.success().translate("schematicpreview.message.thumbnail_saved", file.getFileName().toString());
-        }
-        else
-        {
-            restore(metadata, previousPixels, previousModified, wasDirty);
-            MessageDispatcher.error().translate("schematicpreview.message.thumbnail_save_failed");
         }
     }
 
-    private static void restore(SchematicMetadata metadata, @Nullable int[] pixels, long modified, boolean wasDirty)
+    private static boolean writeThumbnail(Path file, Path temporary, int[] pixels)
     {
-        metadata.setPreviewImagePixelData(pixels);
-        metadata.setTimeModified(modified);
-        if (wasDirty) metadata.setModifiedSinceSaved(); else metadata.clearModifiedSinceSaved();
+        try (InputStream source = Files.newInputStream(file))
+        {
+            NBTTagCompound root = CompressedStreamTools.readCompressed(source);
+
+            if (root.hasKey("Metadata", 10) == false)
+            {
+                MessageDispatcher.error().translate("schematicpreview.message.thumbnail_save_failed");
+                return false;
+            }
+
+            root.getCompoundTag("Metadata").setIntArray("PreviewImageData", pixels);
+
+            try (OutputStream output = Files.newOutputStream(temporary))
+            {
+                CompressedStreamTools.writeCompressed(root, output);
+            }
+
+            return true;
+        }
+        catch (IOException e)
+        {
+            MessageDispatcher.error().translate("schematicpreview.message.thumbnail_save_failed");
+            return false;
+        }
     }
 
     private static int[] resize(BufferedImage source)
@@ -115,7 +138,6 @@ public final class SchematicThumbnailSaver
         graphics.dispose();
         return target.getRGB(0, 0, SIZE, SIZE, null, 0, SIZE);
     }
-
     public static final class FileStamp
     {
         private final FileTime modified;
