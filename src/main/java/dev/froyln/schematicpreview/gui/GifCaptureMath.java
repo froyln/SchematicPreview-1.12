@@ -38,9 +38,14 @@ public final class GifCaptureMath
 
     public static int frameDelayCentiseconds(int fps, int frameIndex)
     {
-        long start = Math.round(100.0 * frameIndex / fps);
-        long end = Math.round(100.0 * (frameIndex + 1) / fps);
+        long start = durationCentiseconds(fps, frameIndex);
+        long end = durationCentiseconds(fps, frameIndex + 1);
         return (int) (end - start);
+    }
+
+    public static long durationCentiseconds(int fps, int frameCount)
+    {
+        return Math.round(100.0 * frameCount / fps);
     }
 
     public static int delayCentiseconds(int fps)

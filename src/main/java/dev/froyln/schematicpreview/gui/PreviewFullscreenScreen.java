@@ -912,17 +912,15 @@ public class PreviewFullscreenScreen extends BaseScreen
         GifExportJob job = this.widget != null ? this.widget.getGifExport() : null;
         if (job != null && job.isFinished() == false)
         {
-            int delayMs = dev.froyln.schematicpreview.gui.GifCaptureMath.delayCentiseconds(this.captureFps) * 10;
             status = StringUtils.translate("schematicpreview.status.gif_progress", this.widget.getGifFramesCaptured(),
-                    job.getFrameCount(), job.getFramesWritten(), job.getFrameCount(), delayMs);
+                    job.getFrameCount(), job.getFramesWritten(), job.getFrameCount());
         }
         else if (status.isEmpty() && dev.froyln.schematicpreview.gui.GifCaptureMath.isValid(
                 this.captureWidth, this.captureHeight, this.captureFps, this.captureDuration))
         {
             int frames = dev.froyln.schematicpreview.gui.GifCaptureMath.getFrameCount(this.captureFps, this.captureDuration);
-            int delayMs = dev.froyln.schematicpreview.gui.GifCaptureMath.delayCentiseconds(this.captureFps) * 10;
-            double effectiveDuration = frames * delayMs / 1000.0;
-            status = StringUtils.translate("schematicpreview.status.gif_ready", frames, delayMs, effectiveDuration);
+            double effectiveDuration = GifCaptureMath.durationCentiseconds(this.captureFps, frames) / 100.0;
+            status = StringUtils.translate("schematicpreview.status.gif_ready", frames, effectiveDuration);
         }
         this.statusLabel.setLabelStyledTextLines(StyledTextLine.of(status));
     }
