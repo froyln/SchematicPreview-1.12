@@ -1,6 +1,7 @@
 package dev.froyln.schematicpreview.materials;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -17,9 +18,19 @@ public final class SchematicFileWriter
 
     public static boolean overwrite(Path file, Predicate<Path> write)
     {
+        return publish(file, write, true);
+    }
+
+    public static boolean create(Path file, Predicate<Path> write)
+    {
+        return publish(file, write, false);
+    }
+
+    private static boolean publish(Path file, Predicate<Path> write, boolean overwrite)
+    {
         try
         {
-            Path destination = file.toRealPath();
+            Path destination = overwrite ? file.toRealPath() : file.toAbsolutePath();
             Path temporary = Files.createTempFile(destination.getParent(), ".schematicpreview-", ".tmp");
 
             try
@@ -29,13 +40,37 @@ public final class SchematicFileWriter
                     return false;
                 }
 
-                Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                if (overwrite)
+                {
+                    Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                }
+                else
+                {
+                    try
+                    {
+                        Files.createLink(destination, temporary);
+                    }
+                    catch (FileAlreadyExistsException e)
+                    {
+                        throw e;
+                    }
+                    catch (IOException | UnsupportedOperationException e)
+                    {
+                        Files.copy(temporary, destination);
+                    }
+                }
+
                 return true;
             }
             finally
             {
                 Files.deleteIfExists(temporary);
             }
+        }
+        catch (FileAlreadyExistsException e)
+        {
+            MessageDispatcher.error().translate("litematica.error.schematic_write_to_file_failed.exists", file.toString());
+            return false;
         }
         catch (IOException e)
         {

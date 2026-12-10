@@ -42,7 +42,7 @@ public final class SchematicSaver
 
     /**
      * Opens a text input pre-filled with a "_replaced" suggestion and writes a new file next to
-     * the source; Litematica's {@code writeToFile} refuses an existing name itself.
+     * the source without replacing any existing file.
      */
     public static void saveAs(ISchematic schematic)
     {
@@ -78,7 +78,9 @@ public final class SchematicSaver
             return false;
         }
 
-        boolean success = schematic.writeToFile(dir, name, false);
+        String extension = schematic.getType().getFileNameExtension();
+        Path file = dir.resolve(name.endsWith(extension) ? name : name + extension);
+        boolean success = SchematicFileWriter.create(file, temporary -> schematic.writeToFile(temporary, true));
 
         if (success)
         {
