@@ -902,10 +902,12 @@ public class PreviewWidget extends InteractableWidget
             if (this.cropFraming != null)
             {
                 int[] bounds = CaptureCropMath.bounds(this.cropFraming, this.cropAspect, width, height);
-                this.cropX = bounds[0];
-                this.cropY = bounds[1];
-                this.cropWidth = bounds[2];
-                this.cropHeight = bounds[3];
+                this.cropWidth = Math.min(width, bounds[2]);
+                this.cropHeight = Math.min(height, bounds[3]);
+                this.cropX = MathHelper.clamp(bounds[0], 0, width - this.cropWidth);
+                this.cropY = MathHelper.clamp(bounds[1], 0, height - this.cropHeight);
+                this.cropFraming = CaptureCropMath.normalize(this.cropX, this.cropY, this.cropWidth,
+                        this.cropHeight, width, height);
             }
 
             this.dragging = false;
