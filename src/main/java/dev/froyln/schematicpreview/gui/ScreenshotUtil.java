@@ -43,10 +43,7 @@ public final class ScreenshotUtil
             Path dir = Minecraft.getMinecraft().gameDir.toPath().resolve("screenshots").resolve("schematicpreview");
             Files.createDirectories(dir);
 
-            // Not FileNameUtils.generateSimpleSafeFileName: that lowercases the name.
-            String name = FileNameUtils.getFileNameWithoutExtension(schematicPath.getFileName().toString())
-                                       .replaceAll("[^A-Za-z0-9_-]", "_");
-            String stem = name + "_" + FileNameUtils.getDateTimeString();
+            String stem = getCaptureStem(schematicPath);
             Path file = dir.resolve(stem + ".png");
 
             for (int suffix = 1; ; ++suffix)
@@ -80,6 +77,16 @@ public final class ScreenshotUtil
         {
             return null;
         }
+    }
+
+    static String getCaptureStem(Path schematicPath)
+    {
+        // Preserve case and leave room for the timestamp, collision suffix and temporary extension.
+        String name = FileNameUtils.getFileNameWithoutExtension(schematicPath.getFileName().toString())
+                                   .replaceAll("[^A-Za-z0-9_-]", "_");
+        String timestamp = FileNameUtils.getDateTimeString();
+        int limit = 255 - timestamp.length() - 1 - 11 - ".gif.tmp".length();
+        return name.substring(0, Math.min(name.length(), limit)) + "_" + timestamp;
     }
 
     public static void copyToClipboard(BufferedImage image, Consumer<Boolean> onComplete)

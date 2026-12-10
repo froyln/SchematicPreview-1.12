@@ -13,8 +13,6 @@ import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 
-import fi.dy.masa.malilib.util.FileNameUtils;
-
 /** Incremental GIF writer. Captured frames are queued with a fixed memory bound. */
 public final class GifExportJob
 {
@@ -38,8 +36,7 @@ public final class GifExportJob
 
         this.frameCount = GifCaptureMath.getFrameCount(fps, durationSeconds);
         this.fps = fps;
-        String name = FileNameUtils.getFileNameWithoutExtension(schematicPath.getFileName().toString())
-                .replaceAll("[^A-Za-z0-9_-]", "_") + "_" + FileNameUtils.getDateTimeString();
+        String name = ScreenshotUtil.getCaptureStem(schematicPath);
         Path dir = Minecraft.getMinecraft().gameDir.toPath().resolve("screenshots").resolve("schematicpreview");
         Path candidate = dir.resolve(name + ".gif");
         Path reserved;
