@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import fi.dy.masa.litematica.gui.util.SchematicInfoCache;
 import fi.dy.masa.litematica.gui.widget.SchematicInfoWidget;
 import fi.dy.masa.malilib.gui.widget.ContainerWidget;
+import fi.dy.masa.malilib.gui.widget.IconWidget;
 import fi.dy.masa.malilib.gui.widget.InteractableWidget;
 
 import dev.froyln.schematicpreview.config.Configs;
@@ -58,14 +59,23 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
         }
 
         InteractableWidget last = this.subWidgets.get(this.subWidgets.size() - 1);
+        boolean replaceThumbnail = last instanceof IconWidget && this.subWidgets.size() > 1 &&
+                Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() &&
+                net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled();
+        InteractableWidget anchor = replaceThumbnail ? this.subWidgets.get(this.subWidgets.size() - 2) : last;
         int x = this.getX() + 4;
-        int y = last.getBottom() + 4;
+        int y = anchor.getBottom() + 4;
         int width = this.getWidth() - 8;
         int height = this.getBottom() - y - 4;
 
         if (width <= 0 || height <= 0)
         {
             return;
+        }
+
+        if (replaceThumbnail)
+        {
+            this.removeWidget(last);
         }
 
         this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file, true);
