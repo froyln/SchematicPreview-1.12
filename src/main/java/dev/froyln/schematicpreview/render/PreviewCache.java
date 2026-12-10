@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -56,7 +57,23 @@ public final class PreviewCache
 
     public static CompletableFuture<ISchematic> getSchematic(Path file)
     {
-        CompletableFuture<ISchematic> schematic = SCHEMATICS.computeIfAbsent(file, PreviewCache::load);
+        return cacheSchematic(file, PreviewCache::load);
+    }
+
+    /** Litematica's information widget has already parsed this file. */
+    public static void useLoadedSchematic(Path file, ISchematic schematic)
+    {
+        CompletableFuture<ISchematic> future = cacheSchematic(file, ignored -> CompletableFuture.completedFuture(schematic));
+
+        if (future.complete(schematic) == false && future.getNow(null) == null)
+        {
+            SCHEMATICS.put(file, CompletableFuture.completedFuture(schematic));
+        }
+    }
+
+    private static CompletableFuture<ISchematic> cacheSchematic(Path file, Function<Path, CompletableFuture<ISchematic>> loader)
+    {
+        CompletableFuture<ISchematic> schematic = SCHEMATICS.computeIfAbsent(file, loader);
 
         if (SCHEMATICS.size() > MAX_CACHED_SCHEMATICS)
         {
@@ -89,12 +106,7 @@ public final class PreviewCache
                 future.complete(null);
             }
         };
-        future.whenComplete((schematic, error) -> {
-            if (future.isCancelled())
-            {
-                LOADER.remove(task);
-            }
-        });
+        future.whenComplete((schematic, error) -> LOADER.remove(task));
         LOADER.execute(task);
         return future;
     }
