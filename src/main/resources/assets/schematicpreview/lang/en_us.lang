@@ -103,5 +103,6 @@ schematicpreview.gui.save_schematic.confirm_title=Overwrite schematic file
 schematicpreview.gui.save_schematic.confirm_message=Overwrite %s with the current material list changes?
 schematicpreview.gui.save_schematic_as.title=Save as
 schematicpreview.message.schematic_saved=Saved %s
+schematicpreview.message.schematic_save_revision=Cannot verify the original schematic on disk. Use Save as to keep your edits.
 
 schematicpreview.hover.image_adjustments=Adjust this preview and its captures. Requires OpenGL shader support.

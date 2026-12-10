@@ -1,6 +1,7 @@
 package dev.froyln.schematicpreview.materials;
 
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import javax.annotation.Nullable;
 
 import fi.dy.masa.litematica.schematic.ISchematic;
@@ -30,11 +31,18 @@ public final class SchematicSaver
     public static void save(ISchematic schematic)
     {
         Path file = schematic.getFile();
+        BasicFileAttributes expected = SchematicFileRevision.get(schematic);
+
+        if (isCurrent(file, expected) == false)
+        {
+            return;
+        }
+
         String name = file.getFileName().toString();
 
         ConfirmActionScreen screen = new ConfirmActionScreen(280,
                 "schematicpreview.gui.save_schematic.confirm_title",
-                () -> overwrite(schematic, file, name),
+                () -> overwrite(schematic, file, name, expected),
                 "schematicpreview.gui.save_schematic.confirm_message", name);
         screen.setParent(GuiUtils.getCurrentScreen());
         BaseScreen.openScreen(PopupScreenCompat.keepPopupSize(screen));
@@ -54,10 +62,23 @@ public final class SchematicSaver
                                     defaultName, (name) -> writeAs(schematic, dir, name))));
     }
 
-    private static void overwrite(ISchematic schematic, Path file, String name)
+    private static boolean isCurrent(Path file, @Nullable BasicFileAttributes expected)
     {
-        if (SchematicFileWriter.overwrite(file, temporary -> schematic.writeToFile(temporary, true)))
+        if (SchematicFileRevision.matches(file, expected))
         {
+            return true;
+        }
+
+        MessageDispatcher.warning().translate("schematicpreview.message.schematic_save_revision");
+        return false;
+    }
+
+    private static void overwrite(ISchematic schematic, Path file, String name, BasicFileAttributes expected)
+    {
+        if (isCurrent(file, expected) && SchematicFileWriter.overwrite(file,
+                temporary -> schematic.writeToFile(temporary, true) && isCurrent(file, expected)))
+        {
+            SchematicFileRevision.remember(schematic, SchematicFileRevision.read(file));
             schematic.getMetadata().clearModifiedSinceSaved();
             PreviewCache.invalidate(file);
             MessageDispatcher.success().translate("schematicpreview.message.schematic_saved", name);

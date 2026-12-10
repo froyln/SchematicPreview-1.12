@@ -10,6 +10,7 @@
 		"BaseFileBrowserWidgetAccessor",
 		"BaseListWidgetAccessor",
 		"MaterialListScreenMixin",
+		"SchematicTypeMixin",
 		"MaterialListSchematicAccessor",
 		"MaterialListPlacementAccessor",
 		"LitematicaBlockStateContainerFullAccessor",
