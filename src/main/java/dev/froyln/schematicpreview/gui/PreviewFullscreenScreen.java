@@ -59,6 +59,7 @@ public class PreviewFullscreenScreen extends BaseScreen
     private GenericButton toggleButton;
     private InteractableWidget keyboardFocus;
     private final Map<BaseTextFieldWidget, String> fieldStartValues = new HashMap<>();
+    private final Map<InteractableWidget, Integer> panelWidgetY = new java.util.IdentityHashMap<>();
     private GenericButton titleButton;
     private LabelWidget interactionHint;
     private GenericButton[] viewButtons;
@@ -616,10 +617,11 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private void placePanelWidget(InteractableWidget widget, int x, int y, int width, int height)
     {
+        this.panelWidgetY.put(widget, y);
         widget.updateWidgetState();
         if (y < this.getContentTop() || y + height > this.getY() + this.getScreenHeight() - BUTTON_SIZE * 2 - 20)
         {
-            widget.setPosition(this.getRight() + 8, this.getY() - 100);
+            widget.setPositionAndSize(this.getRight() + 8, this.getY() - 100, width, height);
         }
         else
         {
@@ -629,6 +631,7 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private void parkPanelContentWidgets()
     {
+        this.panelWidgetY.clear();
         for (InteractableWidget widget : this.getPanelWidgets()) widget.setPosition(this.getRight() + 8, this.getY() - 100);
     }
 
@@ -718,7 +721,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         }
         widgets.add(this.gifButton);
         if (this.closeButton != null) widgets.add(this.closeButton);
-        widgets.removeIf(widget -> widget == null || widget.getX() > this.getRight() || widget.getY() < this.getY());
+        widgets.removeIf(widget -> widget == null || widget.isEnabled() == false);
         return widgets;
     }
 
@@ -1081,8 +1084,11 @@ public class PreviewFullscreenScreen extends BaseScreen
             return handled;
         }
 
-        if ((keyCode == Keys.KEY_ENTER || keyCode == Keys.KEY_SPACE) && this.keyboardFocus != null && this.keyboardFocus.isEnabled())
+        if ((keyCode == Keys.KEY_ENTER || keyCode == Keys.KEY_SPACE) && this.keyboardFocus != null &&
+            this.getKeyboardWidgets().contains(this.keyboardFocus))
         {
+            this.revealKeyboardFocus();
+
             if (this.keyboardFocus instanceof SliderWidget) return true;
             return this.keyboardFocus.tryMouseClick(this.keyboardFocus.getX() + this.keyboardFocus.getWidth() / 2,
                     this.keyboardFocus.getY() + this.keyboardFocus.getHeight() / 2, 0);
@@ -1121,12 +1127,12 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private void revealKeyboardFocus()
     {
-        if (this.panelExpanded && this.keyboardFocus != null &&
-            this.keyboardFocus.getX() >= this.getRight() - this.getPanelWidth())
+        Integer widgetY = this.panelWidgetY.get(this.keyboardFocus);
+
+        if (this.panelExpanded && widgetY != null)
         {
             int top = this.getContentTop();
             int bottom = top + this.getPanelViewHeight();
-            int widgetY = this.keyboardFocus.getY();
 
             if (widgetY < top)
             {
@@ -1145,7 +1151,8 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private void renderKeyboardFocus()
     {
-        if (this.keyboardFocus != null && this.getKeyboardWidgets().contains(this.keyboardFocus))
+        if (this.keyboardFocus != null && this.keyboardFocus.getX() <= this.getRight() &&
+            this.keyboardFocus.getY() >= this.getY() && this.getKeyboardWidgets().contains(this.keyboardFocus))
         {
             ShapeRenderUtils.renderOutlinedRectangle(this.keyboardFocus.getX() - 1, this.keyboardFocus.getY() - 1,
                     this.z + 2, this.keyboardFocus.getWidth() + 2, this.keyboardFocus.getHeight() + 2,
