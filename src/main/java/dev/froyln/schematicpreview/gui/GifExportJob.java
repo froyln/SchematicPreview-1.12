@@ -13,6 +13,8 @@ import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 
+import dev.froyln.schematicpreview.util.FilePublication;
+
 /** Incremental GIF writer. Captured frames are queued with a fixed memory bound. */
 public final class GifExportJob
 {
@@ -164,13 +166,7 @@ public final class GifExportJob
             {
                 if (this.cancelled == false && this.error == null && this.writtenFrames.get() == this.frameCount)
                 {
-                    // The reserved temporary name prevents concurrent jobs sharing an output.
-                    // Never replace a file created by another application in the meantime.
-                    Files.move(this.temporary.toPath(), this.output.toPath());
-                }
-                else
-                {
-                    Files.deleteIfExists(this.temporary.toPath());
+                    FilePublication.create(this.temporary.toPath(), this.output.toPath());
                 }
 
                 this.finished = true;
@@ -180,16 +176,18 @@ public final class GifExportJob
         {
             org.apache.logging.log4j.LogManager.getLogger("SchematicPreview").error("GIF writing failed", t);
             this.error = t;
+        }
+        finally
+        {
             try
             {
                 Files.deleteIfExists(this.temporary.toPath());
             }
-            catch (IOException ignored)
+            catch (IOException e)
             {
+                org.apache.logging.log4j.LogManager.getLogger("SchematicPreview").warn("Could not remove temporary GIF", e);
             }
-        }
-        finally
-        {
+
             this.frames.clear();
             this.finished = true;
         }
