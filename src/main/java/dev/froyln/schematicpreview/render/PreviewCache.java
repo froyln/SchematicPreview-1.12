@@ -3,11 +3,11 @@ package dev.froyln.schematicpreview.render;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Iterator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -51,7 +51,7 @@ public final class PreviewCache
     private static final Map<Path, Long> ENTRY_REVISION_CHECKS = new HashMap<>();
     private static final Map<Path, SmallPreview> SMALL_PREVIEWS = new LinkedHashMap<>(16, 0.75f, true);
     // Directory -> its first schematic file; malilib rebuilds entry widgets on every scroll.
-    private static final Map<Path, Optional<Path>> FIRST_SCHEMATICS = new HashMap<>();
+    private static final Map<Path, DirectoryPreview> FIRST_SCHEMATICS = new HashMap<>();
 
     private PreviewCache()
     {
@@ -258,21 +258,57 @@ public final class PreviewCache
 
     /**
      * First regular file in {@code directory} (sorted by path) accepted by {@code filter}, or
-     * {@code null}; cached until {@link #close()}.
+     * {@code null}; rechecked periodically while the directory is visible.
      */
     @Nullable
     public static Path getFirstSchematicIn(Path directory, Predicate<Path> filter)
     {
-        return FIRST_SCHEMATICS.computeIfAbsent(directory, dir -> {
-            try (Stream<Path> stream = Files.list(dir))
+        long now = System.nanoTime();
+        DirectoryPreview cached = FIRST_SCHEMATICS.get(directory);
+
+        if (cached != null && cached.filter == filter && now - cached.checked < TimeUnit.SECONDS.toNanos(1))
+        {
+            return cached.file;
+        }
+
+        try
+        {
+            FileTime modified = Files.getLastModifiedTime(directory);
+
+            if (cached != null && cached.filter == filter && modified.equals(cached.modified))
             {
-                return stream.filter(Files::isRegularFile).filter(filter).sorted().findFirst();
+                cached.checked = now;
+                return cached.file;
             }
-            catch (IOException ignore)
+
+            try (Stream<Path> stream = Files.list(directory))
             {
-                return Optional.empty();
+                Path file = stream.filter(Files::isRegularFile).filter(filter).min(Path::compareTo).orElse(null);
+                FIRST_SCHEMATICS.put(directory, new DirectoryPreview(filter, modified, now, file));
+                return file;
             }
-        }).orElse(null);
+        }
+        catch (IOException | java.io.UncheckedIOException e)
+        {
+            FIRST_SCHEMATICS.put(directory, new DirectoryPreview(filter, null, now, null));
+            return null;
+        }
+    }
+
+    private static final class DirectoryPreview
+    {
+        private final Predicate<Path> filter;
+        @Nullable private final FileTime modified;
+        @Nullable private final Path file;
+        private long checked;
+
+        private DirectoryPreview(Predicate<Path> filter, @Nullable FileTime modified, long checked, @Nullable Path file)
+        {
+            this.filter = filter;
+            this.modified = modified;
+            this.checked = checked;
+            this.file = file;
+        }
     }
 
     private static boolean exceedsEntryVolume(ISchematic schematic)

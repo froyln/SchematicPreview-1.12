@@ -37,7 +37,7 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
     private final PreviewType previewType;
     private final DirectoryEntryType entryType;
     @Nullable private final DirectoryIconStore.Entry iconEntry;
-    @Nullable private final Path firstSchematicInDir;
+    private final boolean wantsDirectoryPreview;
     private final boolean showBigVisual;
     @Nullable private StyledTextLine clampedTileName;
 
@@ -51,17 +51,13 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         this.entryType = entry.getType();
         this.iconEntry = this.entryType == DirectoryEntryType.DIRECTORY ? DirectoryIconStore.get(entry.getFullPath()) : null;
 
-        boolean wantsSchematicVisual = previewType.hasPreview() &&
+        this.wantsDirectoryPreview = this.entryType == DirectoryEntryType.DIRECTORY && previewType.hasPreview() &&
                 (this.iconEntry == null || this.iconEntry.position == IconPosition.DEFAULT_WITH_SCHEMATIC);
-        this.firstSchematicInDir = (this.entryType == DirectoryEntryType.DIRECTORY && wantsSchematicVisual)
-                ? PreviewCache.getFirstSchematicIn(entry.getFullPath(), BrowserWidgetAccessors.getFileFilter(fileBrowserWidget)) : null;
 
         boolean directoryBigIcon = this.iconEntry != null && this.iconEntry.position == IconPosition.CENTER;
-        boolean directorySchematicVisual = this.entryType == DirectoryEntryType.DIRECTORY &&
-                wantsSchematicVisual && this.firstSchematicInDir != null;
 
         this.showBigVisual = (this.entryType == DirectoryEntryType.FILE && previewType.hasPreview()) ||
-                              directoryBigIcon || directorySchematicVisual;
+                              directoryBigIcon || this.wantsDirectoryPreview;
 
         if (this.entryType == DirectoryEntryType.DIRECTORY)
         {
@@ -165,13 +161,19 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
 
     private void renderDirectoryVisual(int x, int y, float z)
     {
+        if (this.wantsDirectoryPreview)
+        {
+            Path file = PreviewCache.getFirstSchematicIn(this.data.getFullPath(),
+                    BrowserWidgetAccessors.getFileFilter(this.fileBrowserWidget));
+
+            if (file != null)
+            {
+                this.renderPreviewBox(file, x, y, z);
+            }
+        }
+
         if (this.iconEntry == null)
         {
-            if (this.firstSchematicInDir != null)
-            {
-                this.renderPreviewBox(this.firstSchematicInDir, x, y, z);
-            }
-
             return;
         }
 
@@ -180,11 +182,6 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         if (item == null)
         {
             return;
-        }
-
-        if (this.iconEntry.position == IconPosition.DEFAULT_WITH_SCHEMATIC && this.firstSchematicInDir != null)
-        {
-            this.renderPreviewBox(this.firstSchematicInDir, x, y, z);
         }
 
         ItemStack stack = new ItemStack(item);
