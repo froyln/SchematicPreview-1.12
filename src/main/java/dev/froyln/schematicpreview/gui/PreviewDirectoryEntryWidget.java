@@ -19,15 +19,15 @@ import fi.dy.masa.malilib.render.text.StyledTextLine;
 import fi.dy.masa.malilib.render.text.StyledTextUtils;
 import fi.dy.masa.malilib.util.data.LeftRight;
 
+import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.config.PreviewType;
 import dev.froyln.schematicpreview.data.DirectoryIconStore;
 import dev.froyln.schematicpreview.data.IconPosition;
 import dev.froyln.schematicpreview.render.PreviewCache;
 
 /**
- * A {@link DirectoryEntryWidget} that draws a live 3D preview over the file-type icon when the
- * active {@link PreviewType} calls for one; directories show their custom icon
- * ({@link DirectoryIconStore}) or a preview of their first schematic file.
+ * A {@link DirectoryEntryWidget} that draws embedded schematic images in preview layouts;
+ * directories keep their custom icon ({@link DirectoryIconStore}) and may show a child image.
  */
 public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
 {
@@ -76,10 +76,13 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
                 int maxWidth = this.getWidth() - PREVIEW_PADDING * 2;
                 this.clampedTileName = StyledTextUtils.clampStyledTextToMaxWidth(this.fullNameText, maxWidth, LeftRight.RIGHT, " ...");
             }
-            else
+            else if (previewType == PreviewType.LIST_PREVIEW && Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue())
             {
-                int previewSize = this.getHeight() - PREVIEW_PADDING * 2;
-                this.textOffset.setXOffset(previewSize + PREVIEW_PADDING + 3);
+                this.textOffset.setXOffset(this.listPreviewWidth() + PREVIEW_PADDING + 1);
+            }
+            else if (directoryBigIcon)
+            {
+                this.textOffset.setXOffset(16 + PREVIEW_PADDING + 3);
             }
         }
     }
@@ -134,14 +137,30 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
             return new int[] { x, y, this.getWidth(), this.getHeight() - TILE_TEXT_STRIP_HEIGHT };
         }
 
-        int size = this.getHeight() - PREVIEW_PADDING * 2;
+        if (this.previewType == PreviewType.LIST_PREVIEW && Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue())
+        {
+            int previewHeight = this.getHeight() - PREVIEW_PADDING * 2;
+            return new int[] { x + PREVIEW_PADDING, y + PREVIEW_PADDING, this.listPreviewWidth(), previewHeight };
+        }
+
+        int size = Math.min(16, this.getHeight() - PREVIEW_PADDING * 2);
         return new int[] { x + PREVIEW_PADDING, y + PREVIEW_PADDING, size, size };
+    }
+
+    private int listPreviewWidth()
+    {
+        int height = Math.max(1, this.getHeight() - PREVIEW_PADDING * 2);
+        return Math.max(1, Math.min(this.getWidth() * 2 / 3, Math.round(height * 1.6f)));
     }
 
     private void renderPreviewBox(Path schematicPath, int x, int y, float z)
     {
         int[] box = this.previewBox(x, y);
-        PreviewCache.renderSmallPreview(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f);
+        if (Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue() == false ||
+            PreviewCache.renderSmallPreview(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f) == false)
+        {
+            SchematicThumbnailCache.render(schematicPath, box[0], box[1], box[2], box[3]);
+        }
     }
 
     private void renderDirectoryVisual(int x, int y, float z)

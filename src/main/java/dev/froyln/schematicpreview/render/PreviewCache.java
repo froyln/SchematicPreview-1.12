@@ -3,7 +3,9 @@ package dev.froyln.schematicpreview.render;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Iterator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -14,14 +16,14 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
 
-import org.lwjgl.opengl.GL11;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.util.math.Vec3d;
+import org.lwjgl.opengl.GL11;
 
 import dev.froyln.schematicpreview.config.Configs;
+import dev.froyln.schematicpreview.gui.SchematicThumbnailCache;
 import fi.dy.masa.litematica.schematic.ISchematic;
 import fi.dy.masa.litematica.schematic.ISchematicRegion;
 import fi.dy.masa.litematica.schematic.SchematicType;
@@ -33,6 +35,7 @@ import fi.dy.masa.litematica.schematic.SchematicType;
  */
 public final class PreviewCache
 {
+    private static final int MAX_SMALL_PREVIEWS = 32;
     private static final int MAX_CACHED_SCHEMATICS = 128;
     private static final ThreadPoolExecutor LOADER = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
             new LinkedBlockingQueue<>(MAX_CACHED_SCHEMATICS + 1), runnable -> {
@@ -43,11 +46,9 @@ public final class PreviewCache
 
     private static final Map<Path, CompletableFuture<ISchematic>> SCHEMATICS = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private static final Map<Path, PreviewRenderer> RENDERERS = new HashMap<>();
+    private static final Map<Path, SmallPreview> SMALL_PREVIEWS = new LinkedHashMap<>(16, 0.75f, true);
     // Directory -> its first schematic file; malilib rebuilds entry widgets on every scroll.
     private static final Map<Path, Optional<Path>> FIRST_SCHEMATICS = new HashMap<>();
-
-    // Shared by every list/tile row preview - never one Framebuffer per row.
-    @Nullable private static Framebuffer smallFbo;
 
     private PreviewCache()
     {
@@ -107,6 +108,104 @@ public final class PreviewCache
         });
     }
 
+    /** Draws a cached fixed-angle browser preview, progressing tessellation while it builds. */
+    public static boolean renderSmallPreview(Path file, int x, int y, int width, int height, float z)
+    {
+        if (width <= 0 || height <= 0 || net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() == false)
+        {
+            return false;
+        }
+
+        CompletableFuture<ISchematic> future = getSchematic(file);
+
+        if (future.isDone() == false)
+        {
+            return false;
+        }
+
+        ISchematic schematic = future.getNow(null);
+
+        if (schematic == null || getBlockCount(schematic) > Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue())
+        {
+            return false;
+        }
+
+        PreviewRenderer renderer = getRenderer(file, schematic);
+        renderer.tick();
+
+        int scale = new ScaledResolution(Minecraft.getMinecraft()).getScaleFactor();
+        int pixelWidth = width * scale;
+        int pixelHeight = height * scale;
+        SmallPreview preview = SMALL_PREVIEWS.computeIfAbsent(file, p -> new SmallPreview());
+
+        if (preview.fbo == null || preview.fbo.framebufferWidth != pixelWidth || preview.fbo.framebufferHeight != pixelHeight)
+        {
+            if (preview.fbo != null)
+            {
+                preview.fbo.deleteFramebuffer();
+            }
+
+            preview.fbo = new Framebuffer(pixelWidth, pixelHeight, true);
+            preview.fbo.setFramebufferFilter(GL11.GL_NEAREST);
+            preview.rendered = false;
+        }
+
+        long signature = smallPreviewSignature(pixelWidth, pixelHeight);
+
+        if (preview.rendered == false || preview.signature != signature || renderer.isTessellationDone() == false)
+        {
+            preview.fbo.bindFramebuffer(true);
+            Vec3d center = renderer.getCenter();
+            double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
+            renderer.draw(pixelWidth, pixelHeight, fov, (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue(),
+                    (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue(),
+                    renderer.getDefaultDistance(fov, (double) width / height), center.x, center.y, center.z,
+                    Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
+            Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+            preview.rendered = renderer.isTessellationDone();
+            preview.signature = signature;
+        }
+
+        PreviewRenderUtils.blitFramebuffer(preview.fbo, x, y, width, height, pixelWidth, pixelHeight, z);
+        evictSmallPreviewOverflow();
+        return true;
+    }
+
+    private static long smallPreviewSignature(int width, int height)
+    {
+        long hash = 31L * width + height;
+        hash = 31L * hash + Double.doubleToLongBits(Configs.Preview.PREVIEW_FOV.getDoubleValue());
+        hash = 31L * hash + Double.doubleToLongBits(Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue());
+        hash = 31L * hash + Double.doubleToLongBits(Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue());
+        return 31L * hash + (Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue() ? 1 : 0);
+    }
+
+    private static void evictSmallPreviewOverflow()
+    {
+        while (SMALL_PREVIEWS.size() > MAX_SMALL_PREVIEWS)
+        {
+            Iterator<SmallPreview> iterator = SMALL_PREVIEWS.values().iterator();
+            iterator.next().close();
+            iterator.remove();
+        }
+    }
+
+    private static final class SmallPreview
+    {
+        @Nullable private Framebuffer fbo;
+        private long signature;
+        private boolean rendered;
+
+        private void close()
+        {
+            if (this.fbo != null)
+            {
+                this.fbo.deleteFramebuffer();
+                this.fbo = null;
+            }
+        }
+    }
+
     /**
      * First regular file in {@code directory} (sorted by path) accepted by {@code filter}, or
      * {@code null}; cached until {@link #close()}.
@@ -139,74 +238,10 @@ public final class PreviewCache
         return count;
     }
 
-    /**
-     * Renders a small fixed-angle preview of {@code file} into the given rectangle, gated by
-     * {@code PREVIEW_MAX_VOLUME}. Returns {@code false} (draws nothing) while loading, on parse
-     * failure, or over the cap - callers keep their own fallback icon underneath.
-     */
-    public static boolean renderSmallPreview(Path file, int x, int y, int width, int height, float z)
-    {
-        if (width <= 0 || height <= 0 || net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() == false)
-        {
-            return false;
-        }
-
-        CompletableFuture<ISchematic> future = getSchematic(file);
-
-        if (future.isDone() == false)
-        {
-            return false;
-        }
-
-        ISchematic schematic = future.getNow(null);
-
-        if (schematic == null || schematic.getMetadata().getTotalVolume() > Configs.Preview.PREVIEW_MAX_VOLUME.getIntegerValue())
-        {
-            return false;
-        }
-
-        PreviewRenderer renderer = getRenderer(file, schematic);
-
-        renderer.tick();
-
-        int scale = new ScaledResolution(Minecraft.getMinecraft()).getScaleFactor();
-        int pixelWidth = width * scale;
-        int pixelHeight = height * scale;
-
-        if (smallFbo == null || smallFbo.framebufferWidth < pixelWidth || smallFbo.framebufferHeight < pixelHeight)
-        {
-            int newWidth = Math.max(pixelWidth, smallFbo == null ? 0 : smallFbo.framebufferWidth);
-            int newHeight = Math.max(pixelHeight, smallFbo == null ? 0 : smallFbo.framebufferHeight);
-
-            if (smallFbo != null)
-            {
-                smallFbo.deleteFramebuffer();
-            }
-
-            smallFbo = new Framebuffer(newWidth, newHeight, true);
-            smallFbo.setFramebufferFilter(GL11.GL_NEAREST);
-        }
-
-        smallFbo.bindFramebuffer(true);
-
-        Vec3d center = renderer.getCenter();
-        float yRot = (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue();
-        float xRot = (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue();
-        double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
-        renderer.draw(pixelWidth, pixelHeight, fov, yRot, xRot, renderer.getDefaultDistance(fov, (double) width / height),
-                      center.x, center.y, center.z, Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
-
-        Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
-
-        PreviewRenderUtils.blitFramebuffer(smallFbo, x, y, width, height, pixelWidth, pixelHeight, z);
-
-        return true;
-    }
-
     public static void tickClose()
     {
         boolean hasState = SCHEMATICS.isEmpty() == false || RENDERERS.isEmpty() == false ||
-                           FIRST_SCHEMATICS.isEmpty() == false || smallFbo != null;
+                           SMALL_PREVIEWS.isEmpty() == false || FIRST_SCHEMATICS.isEmpty() == false || SchematicThumbnailCache.hasEntries();
 
         if (Minecraft.getMinecraft().currentScreen == null && hasState)
         {
@@ -223,6 +258,9 @@ public final class PreviewCache
         {
             removed.cancel(false);
         }
+        SmallPreview smallPreview = SMALL_PREVIEWS.remove(file);
+        if (smallPreview != null) smallPreview.close();
+        SchematicThumbnailCache.invalidate(file);
         invalidateDirectory(file.getParent());
 
         closeRenderer(file);
@@ -236,6 +274,11 @@ public final class PreviewCache
         {
             renderer.close();
         }
+    }
+
+    public static void invalidateThumbnail(Path file)
+    {
+        SchematicThumbnailCache.invalidate(file);
     }
 
     /** Forgets which file is first in {@code directory}, e.g. after a new file was written into it. */
@@ -258,14 +301,12 @@ public final class PreviewCache
         }
 
         RENDERERS.clear();
+        for (SmallPreview preview : SMALL_PREVIEWS.values()) preview.close();
+        SMALL_PREVIEWS.clear();
         SCHEMATICS.values().forEach(future -> future.cancel(false));
         SCHEMATICS.clear();
         FIRST_SCHEMATICS.clear();
 
-        if (smallFbo != null)
-        {
-            smallFbo.deleteFramebuffer();
-            smallFbo = null;
-        }
+        SchematicThumbnailCache.close();
     }
 }

@@ -26,6 +26,7 @@ public class Configs
     public static class Menu
     {
         public static final BooleanConfig SHOW_SIDE_PANEL_PREVIEW = new BooleanConfig("showSidePanelPreview", true, "schematicpreview.config.comment.showSidePanelPreview");
+        public static final BooleanConfig ENABLE_ENTRY_3D_PREVIEWS = new BooleanConfig("enableEntry3DPreviews", false, "schematicpreview.config.comment.enableEntry3DPreviews");
         public static final OptionListConfig<PreviewType> PREVIEW_TYPE = new OptionListConfig<>(
                 "previewType", PreviewType.LIST, ImmutableList.copyOf(PreviewType.values()), "schematicpreview.config.comment.previewType");
         public static final IntegerConfig ENTRY_GAP_X = new IntegerConfig("entryGapX", 2, 0, 10, "schematicpreview.config.comment.entryGapX");
@@ -36,6 +37,7 @@ public class Configs
 
         public static final ImmutableList<ConfigOption<?>> OPTIONS = ImmutableList.of(
                 SHOW_SIDE_PANEL_PREVIEW,
+                ENABLE_ENTRY_3D_PREVIEWS,
                 PREVIEW_TYPE,
                 ENTRY_GAP_X,
                 ENTRY_GAP_Y,

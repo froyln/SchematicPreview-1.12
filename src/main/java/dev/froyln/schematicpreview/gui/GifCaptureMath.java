@@ -9,9 +9,16 @@ public final class GifCaptureMath
     {
     }
 
-    public static boolean isValid(int width, int height, int fps, int durationSeconds)
+    public static boolean isValid(int width, int height, int fps, double durationSeconds)
     {
-        return areDimensionsValid(width, height) && fps >= 1 && fps <= 30 && durationSeconds >= 1 && durationSeconds <= 60;
+        return areDimensionsValid(width, height) && fps >= 1 && fps <= 30 &&
+               Double.isFinite(durationSeconds) && durationSeconds >= 0.1 && durationSeconds <= 60.0 &&
+               getFrameCount(fps, durationSeconds) <= 1800;
+    }
+
+    public static int getFrameCount(int fps, double durationSeconds)
+    {
+        return Math.max(1, (int) Math.round(fps * durationSeconds));
     }
 
     public static boolean areDimensionsValid(int width, int height)

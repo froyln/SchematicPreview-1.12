@@ -1,0 +1,86 @@
+package dev.froyln.schematicpreview.gui;
+
+import java.awt.image.BufferedImage;
+import java.io.DataOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.zip.GZIPOutputStream;
+
+public class SchematicThumbnailReaderCheck
+{
+    public static void main(String[] args) throws Exception
+    {
+        if (args.length > 0)
+        {
+            BufferedImage image = SchematicThumbnailReader.read(java.nio.file.Paths.get(args[0]));
+            assert image != null;
+            assert image.getWidth() == 140 && image.getHeight() == 140;
+            return;
+        }
+
+        Path file = Files.createTempFile("schematic-thumbnail-check", ".litematic");
+
+        try
+        {
+            writeFixture(file, true, 4);
+            BufferedImage image = SchematicThumbnailReader.read(file);
+            assert image != null;
+            assert image.getWidth() == 2 && image.getHeight() == 2;
+            assert image.getRGB(0, 0) == 0xFFFF0000;
+            assert image.getRGB(1, 1) == 0xFFFFFFFF;
+
+            writeFixture(file, true, 140 * 140);
+            image = SchematicThumbnailReader.read(file);
+            assert image != null;
+            assert image.getWidth() == 140 && image.getHeight() == 140;
+
+            writeFixture(file, false, 0);
+            assert SchematicThumbnailReader.read(file) == null;
+
+            writeFixture(file, true, 3);
+            assert SchematicThumbnailReader.read(file) == null;
+        }
+        finally
+        {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    private static void writeFixture(Path file, boolean hasImage, int imageLength) throws Exception
+    {
+        try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(file))))
+        {
+            out.writeByte(10);
+            out.writeUTF("");
+            out.writeByte(10);
+            out.writeUTF("Regions");
+            out.writeByte(11);
+            out.writeUTF("BlockStates");
+            out.writeInt(3);
+            out.writeInt(1);
+            out.writeInt(2);
+            out.writeInt(3);
+            out.writeByte(12);
+            out.writeUTF("LongArray");
+            out.writeInt(2);
+            out.writeLong(1L);
+            out.writeLong(2L);
+            out.writeByte(0);
+
+            out.writeByte(10);
+            out.writeUTF("Metadata");
+            if (hasImage)
+            {
+                out.writeByte(11);
+                out.writeUTF("PreviewImageData");
+                out.writeInt(imageLength);
+                for (int i = 0; i < imageLength; ++i)
+                {
+                    out.writeInt(new int[] { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF }[i % 4]);
+                }
+            }
+            out.writeByte(0);
+            out.writeByte(0);
+        }
+    }
+}

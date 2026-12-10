@@ -7,7 +7,9 @@ import fi.dy.masa.malilib.config.value.OptionListConfigValue;
 public enum PreviewType implements OptionListConfigValue
 {
     LIST(1, w -> Configs.Menu.LIST_ENTRY_HEIGHT.getIntegerValue()),
-    LIST_PREVIEW(1, w -> Configs.Menu.LIST_PREVIEW_ENTRY_HEIGHT.getIntegerValue()),
+    LIST_PREVIEW(1, w -> Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue()
+            ? Configs.Menu.LIST_PREVIEW_ENTRY_HEIGHT.getIntegerValue()
+            : Configs.Menu.LIST_ENTRY_HEIGHT.getIntegerValue()),
     TILE_5(5, PreviewType::tileWidthToHeight),
     TILE_4(4, PreviewType::tileWidthToHeight),
     TILE_3(3, PreviewType::tileWidthToHeight);

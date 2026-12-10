@@ -1,8 +1,26 @@
-# Preview rendering improvements
+# Earlier preview rendering improvements (historical)
 
-## Next work: modern render control panel and transparent GIF export
+This file records the earlier rendering, browser, and export work. The newer
+browser/fullscreen requirements are specified in
+[`docs/browser-fullscreen-rework-plan.md`](docs/browser-fullscreen-rework-plan.md)
+and take precedence where they differ. In particular, this file's old image
+brightness/gamma filter and preset-only controls are historical behavior; the
+new rework replaces them with schematic lightmap controls and editable fields.
 
-Planning only: do not implement this section until the user requests it.
+## Earlier fullscreen controls and transparent GIF work — completed
+
+Implemented: fullscreen now uses a responsive collapsible panel with Camera,
+Appearance, and Export groups, including Tab/Shift+Tab focus and Enter/Space
+activation. GIF export captures transparency, applies a documented binary-alpha
+cutoff, reserves palette index zero for transparency, and clears prior frames
+between captures. The pinned-JDK build and encoded GIF check pass. Runtime
+validation in the authorized isolated instance's `test` world completed: the
+panel worked at windowed and fullscreen sizes, keyboard collapse worked, and the
+crop selection survived panel collapse and resizing. Fit, Current, and Crop
+GIFs exported at 512×512 with 25 frames, 200 ms delays, infinite looping,
+transparency index 0, and disposal method 2. Cancellation removed its temporary
+file. The final isolated runtime pass also completed a resource reload (F3+T)
+and rendered the largest available schematic in browser and fullscreen preview.
 Preserve the existing preview, camera, and export behavior while replacing the
 fullscreen toolbar with a modern, compact control panel built from the existing
 MaLiLib widgets and the addon's own styling. Do not introduce a web UI or another
@@ -40,11 +58,10 @@ backgrounds. Check the real encoded alpha/palette/disposal metadata, not only th
 preview appearance. Build with pinned JDK 8 and test only the isolated
 `1.12.2-ai-masabehavior` instance's local `test` world with networking blocked.
 
-Orchestrate implementation with OpenCode workers per AGENTS.md: panel work and
-GIF transparency can proceed in separate worktrees after assigning ownership of
-shared PreviewWidget/capture methods. Integrate and review both before the final
-runtime check. Resource-pack reload and oversized-schematic checks from the prior
-work remain outstanding and should be covered in that validation pass.
+Historical earlier-task instruction: the newer browser/fullscreen rework was
+implemented directly in this checkout, as requested. The final isolated pass
+below covers the resource reload and oversized-schematic checks from the prior
+work.
 
 ## Previous implementation and evidence
 
@@ -171,13 +188,11 @@ Acceptance: the small side-panel render can be disabled while fullscreen remains
 available. Selection changes, directory navigation, and toggling the option work
 correctly.
 
-## 5. Add fullscreen brightness and gamma controls
+## 5. Earlier image brightness and gamma controls (superseded)
 
-Implemented: fullscreen now exposes brightness and gamma cycles plus
-Reset. A post-process shader adjusts the completed preview image, including tile
-entities; PNG captures apply the equivalent per-channel curve and retain alpha.
-The adjustments are local to the fullscreen widget. Build and visual checks,
-including comparison between the live image and PNG, are pending.
+This earlier image-filter implementation was replaced by the newer plan's
+schematic lightmap controls. Do not use its post-process behavior as the current
+acceptance target.
 
 1. Add brightness and gamma controls plus a Reset button to fullscreen.
 2. Apply adjustments only to that fullscreen preview and its exports; preserve
@@ -191,9 +206,8 @@ including comparison between the live image and PNG, are pending.
 Acceptance: adjustments are consistent between the fullscreen image and exports,
 with no lighting changes leaking into the game or other previews.
 
-Scope: these controls adjust image brightness and gamma. The current renderer is
-full-bright; realistic light propagation and shadows are not part of this step.
-Brightness controls must not conceal unresolved rendering defects from step 1.
+Earlier scope: these controls adjusted image brightness and gamma. The current
+specification instead requires the preview's actual lightmap stage.
 
 ## 6. Add capture sizing, framing, cropping, and preset views
 
@@ -248,8 +262,8 @@ camera controls or selected capture framing.
 Implemented: GIF capture uses the client render thread, deterministic frame
 angles, bounded two-frame buffering, Java's built-in GIF sequence writer,
 looping metadata, progress/cancel feedback, and incomplete-file cleanup. GIF
-and PNG share dimensions and Fit/Current/Crop framing. Math and encoded-sequence
-checks pass; in-game export/cancel checks remain pending.
+and PNG share dimensions and Fit/Current/Crop framing. Math, encoded-sequence,
+in-game export, and cancellation checks pass; see the runtime evidence above.
 
 1. Add Export GIF with resolution, FPS, and duration controls; default to one
    complete revolution and reuse step 6's framing settings.
@@ -262,7 +276,8 @@ checks pass; in-game export/cancel checks remain pending.
    palette quality, and loop metadata before adding any dependency.
 5. Encode incrementally with bounded memory. Keep OpenGL calls on the render
    thread and provide progress, cancellation, and clear errors.
-6. Default to an opaque background: GIF cannot preserve PNG-style partial alpha.
+6. Default to a transparent background. GIF supports binary transparency only;
+   pixels below the documented alpha cutoff use the reserved transparent entry.
 7. Restore the camera and release capture resources after completion, failure,
    cancellation, or screen closure. Remove incomplete output safely.
 8. Save alongside existing preview screenshots with collision-safe filenames.
@@ -285,9 +300,14 @@ broken final file or leaked rendering resources.
 5. Check resource cleanup and confirm that rendering does not alter the world's
    lighting, GUI colors, or Minecraft gamma.
 
-Remaining verification: resource-pack reloads and oversized schematics were not
-repeated in the final isolated pass. The final build and focused runtime capture
-checks passed; no server connection was used.
+Final isolated verification: resource reload completed and Minecraft logged a
+fresh resource manager and texture atlas; the largest available schematic,
+`mainstorge.litematic` (115×55×98; 619,850 volume; 66,538 blocks), rendered in
+the browser and fullscreen preview. The `test` world was saved and quit, and the
+client was closed. Runtime preview redraw after the resource reload was not
+reopened for a second visual comparison. The rebuilt test mod was removed from
+the instance and the original 1.0.1 file was restored with a matching SHA-256.
+No server connection was used.
 
 ## Likely implementation locations
 
@@ -302,3 +322,24 @@ checks passed; no server connection was used.
 
 Confirm the responsible layer during implementation. Add only the small helpers
 actually needed; plain helpers must remain outside the reserved mixin package.
+
+## Newer browser/fullscreen rework status
+
+See `docs/browser-fullscreen-rework-plan.md` for the current requirements and
+acceptance evidence. Earlier implementation results above do not complete these
+newer requirements. Current statuses:
+
+| Requirement | Status | Evidence summary |
+| --- | --- | --- |
+| Browser static thumbnails and opt-in entry previews | Implemented but unverified | Embedded image decoding and tile rendering were exercised; verify missing-image fallback and directory icons across list and tile layouts. |
+| Save embedded schematic thumbnail | Implemented but unverified | Disposable-copy save and reopen passed with region/block counts and bounds unchanged; changed-file refusal and write-failure paths remain untested. |
+| Fullscreen interface | Implemented but unverified | Mockup reviewed; 598×952 scroll/collapse behavior, separated collapsed GIF action, progress states, and 7.5 field persistence passed. Other scales and full keyboard/focus/error-state coverage remain. |
+| Camera | Implemented but unverified | Decimal 7.5°/s entered, reflected by the slider, and preserved through collapse/reopen; resize/focus behavior remains. |
+| Schematic brightness and scoped gamma override | Implemented but unverified | Geometry and preview lightmap response changed in runtime; tile-entity/export parity and unchanged game settings need a joint check. |
+| Independent rectangular crop/output framing and bounded GIF settings | Implemented but unverified | Focused math/encoding checks and transparent captures passed; progress, completion, and cancellation feedback passed. Crop resize through viewport changes, parity, and runtime resource-limit failures remain. |
+
+The detailed evidence and remaining checks are in
+[`docs/browser-fullscreen-rework-plan.md`](docs/browser-fullscreen-rework-plan.md).
+The earlier completed work recorded above is historical context; it does not
+complete the newer requirements. Do not call the newer plan complete while any
+listed verification remains.

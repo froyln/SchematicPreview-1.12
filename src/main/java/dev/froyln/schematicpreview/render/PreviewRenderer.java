@@ -14,10 +14,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.ModelChest;
 import net.minecraft.client.model.ModelLargeChest;
 import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.VertexBufferUploader;
+import net.minecraft.client.renderer.WorldVertexBufferUploader;
+import net.minecraft.client.model.ModelBox;
+import net.minecraft.client.model.ModelRenderer;
 import net.minecraft.client.renderer.BlockRendererDispatcher;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
@@ -62,6 +66,7 @@ public class PreviewRenderer
     private float sortedCameraX = Float.NaN;
     private float sortedCameraY = Float.NaN;
     private float sortedCameraZ = Float.NaN;
+    private boolean chestRenderFailed;
     private final ModelChest singleChestModel = new ModelChest();
     private final ModelChest doubleChestModel = new ModelLargeChest();
     private static final ResourceLocation CHEST_TEXTURE = new ResourceLocation("textures/entity/chest/normal.png");
@@ -204,15 +209,29 @@ public class PreviewRenderer
                       double targetX, double targetY, double targetZ, boolean renderTileEntities, boolean transparentBackground)
     {
         this.draw(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
-                  renderTileEntities, transparentBackground, 0.0, 0.0, 1.0);
+                  renderTileEntities, transparentBackground, 0.0, 0.0, 1.0, 15f, false);
+    }
+
+    public void draw(int width, int height, double fov, float yRot, float xRot, double distance,
+                     double targetX, double targetY, double targetZ, boolean renderTileEntities,
+                     boolean transparentBackground, float brightness, boolean gammaOverride)
+    {
+        this.draw(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
+                  renderTileEntities, transparentBackground, 0.0, 0.0, 1.0, brightness, gammaOverride);
     }
 
     private void draw(int width, int height, double fov, float yRot, float xRot, double distance,
                       double targetX, double targetY, double targetZ, boolean renderTileEntities, boolean transparentBackground,
-                      double cropCenterX, double cropCenterY, double cropHeight)
+                      double cropCenterX, double cropCenterY, double cropHeight, float brightness, boolean gammaOverride)
     {
         Vec3i size = this.access.getBoxSize();
         double diagonal = Math.sqrt(size.getX() * (double) size.getX() + size.getY() * (double) size.getY() + size.getZ() * (double) size.getZ());
+        java.nio.FloatBuffer oldLightmapCoords = org.lwjgl.BufferUtils.createFloatBuffer(16);
+        GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+        GL11.glGetFloat(GL11.GL_CURRENT_TEXTURE_COORDS, oldLightmapCoords);
+        int oldLightmapTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        boolean oldLightmapTextureEnabled = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+        GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
 
         // Opaque clear: the FBO is blitted with blending on, alpha 0 would let the world behind
         // the GUI show through. Only captureImage() wants the transparent clear.
@@ -271,7 +290,7 @@ public class PreviewRenderer
         // per-unit state), never the raw OpenGlHelper.setActiveTexture - see AGENTS.md Gotchas.
         GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
         GlStateManager.enableTexture2D();
-        GlStateManager.bindTexture(getFullBrightLightmapTexture());
+        GlStateManager.bindTexture(getSchematicLightmapTexture(brightness, gammaOverride));
         OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240f, 240f);
         GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
 
@@ -327,7 +346,10 @@ public class PreviewRenderer
         Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
 
         GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
-        GlStateManager.disableTexture2D();
+        GlStateManager.bindTexture(oldLightmapTexture);
+        if (oldLightmapTextureEnabled) GlStateManager.enableTexture2D();
+        else GlStateManager.disableTexture2D();
+        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, oldLightmapCoords.get(0), oldLightmapCoords.get(1));
         GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
 
         GlStateManager.disableCull();
@@ -340,25 +362,38 @@ public class PreviewRenderer
         GlStateManager.popMatrix();
     }
 
-    // Created once, never deleted: one 1x1 texture for the mod's lifetime.
-    private static int fullBrightLightmapTexture = -1;
+    // One lightmap texel is sampled because schematic vertices use the full-bright
+    // light coordinate; brightness and gamma therefore act in Minecraft's lightmap stage.
+    private static int schematicLightmapTexture = -1;
+    private static final java.nio.ByteBuffer LIGHTMAP_PIXEL = org.lwjgl.BufferUtils.createByteBuffer(4);
 
-    private static int getFullBrightLightmapTexture()
+    private static int getSchematicLightmapTexture(float brightness, boolean gammaOverride)
     {
-        if (fullBrightLightmapTexture < 0)
+        if (schematicLightmapTexture < 0)
         {
-            fullBrightLightmapTexture = GlStateManager.generateTexture();
-            GlStateManager.bindTexture(fullBrightLightmapTexture);
+            schematicLightmapTexture = GlStateManager.generateTexture();
+            GlStateManager.bindTexture(schematicLightmapTexture);
             GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
             GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-
-            java.nio.ByteBuffer pixel = org.lwjgl.BufferUtils.createByteBuffer(4);
-            pixel.put((byte) 255).put((byte) 255).put((byte) 255).put((byte) 255);
-            pixel.flip();
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 1, 1, 0, GL11.GL_RGBA,
+                    GL11.GL_UNSIGNED_BYTE, (java.nio.ByteBuffer) null);
         }
 
-        return fullBrightLightmapTexture;
+        GlStateManager.bindTexture(schematicLightmapTexture);
+        float level = Math.max(0f, Math.min(15f, brightness)) / 15f;
+
+        if (gammaOverride)
+        {
+            // Vanilla's lightmap gamma blend (EntityRenderer.updateLightmap, gamma=1).
+            level = 1f - (float) Math.pow(1f - level, 4.0);
+        }
+
+        int value = Math.max(0, Math.min(255, Math.round(level * 255f)));
+        LIGHTMAP_PIXEL.clear();
+        LIGHTMAP_PIXEL.put((byte) value).put((byte) value).put((byte) value).put((byte) 255).flip();
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, LIGHTMAP_PIXEL);
+
+        return schematicLightmapTexture;
     }
 
     /**
@@ -384,6 +419,15 @@ public class PreviewRenderer
                                                        double targetX, double targetY, double targetZ, boolean renderTileEntities,
                                                        boolean transparentBackground, double cropCenterX, double cropCenterY, double cropHeight)
     {
+        return this.captureImage(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
+                renderTileEntities, transparentBackground, cropCenterX, cropCenterY, cropHeight, 15f, false);
+    }
+
+    public java.awt.image.BufferedImage captureImage(int width, int height, double fov, float yRot, float xRot, double distance,
+                                                       double targetX, double targetY, double targetZ, boolean renderTileEntities,
+                                                       boolean transparentBackground, double cropCenterX, double cropCenterY, double cropHeight,
+                                                       float brightness, boolean gammaOverride)
+    {
         java.nio.IntBuffer viewport = org.lwjgl.BufferUtils.createIntBuffer(16);
         java.nio.IntBuffer scissor = org.lwjgl.BufferUtils.createIntBuffer(16);
         GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
@@ -399,7 +443,7 @@ public class PreviewRenderer
             captureFbo = new Framebuffer(width, height, true);
             captureFbo.bindFramebuffer(true);
             this.draw(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
-                      renderTileEntities, transparentBackground, cropCenterX, cropCenterY, cropHeight);
+                      renderTileEntities, transparentBackground, cropCenterX, cropCenterY, cropHeight, brightness, gammaOverride);
 
             // Same read-back as ScreenShotHelper; layout matches TYPE_INT_ARGB directly.
             GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
@@ -527,7 +571,25 @@ public class PreviewRenderer
 
             if (state.getBlock() instanceof BlockChest)
             {
-                this.drawChest(pos, state, (BlockChest) state.getBlock());
+                if (this.chestRenderFailed)
+                {
+                    continue;
+                }
+
+                // Lazy model display-list compilation draws through the shared Tessellator;
+                // it throws "Already building!" if anything left it started.
+                finishStrayTessellatorDraw();
+
+                try
+                {
+                    this.drawChest(pos, state, (BlockChest) state.getBlock());
+                }
+                catch (Throwable t)
+                {
+                    this.chestRenderFailed = true;
+                    this.recoverFromTileEntityFailure(stackDepth);
+                }
+
                 continue;
             }
 
@@ -538,6 +600,8 @@ public class PreviewRenderer
                 continue;
             }
 
+            finishStrayTessellatorDraw();
+
             try
             {
                 dispatcher.render(te, pos.getX(), pos.getY(), pos.getZ(), 0f);
@@ -545,15 +609,37 @@ public class PreviewRenderer
             catch (Throwable t)
             {
                 TILE_ENTITY_BLACKLIST.add(te.getClass());
-
-                // A renderer that throws mid-way leaves its matrix pushes on the stack.
-                GlStateManager.matrixMode(GL11.GL_MODELVIEW);
-
-                while (GL11.glGetInteger(GL11.GL_MODELVIEW_STACK_DEPTH) > stackDepth)
-                {
-                    GlStateManager.popMatrix();
-                }
+                this.recoverFromTileEntityFailure(stackDepth);
             }
+        }
+    }
+
+    /**
+     * A renderer that throws mid-way leaves matrix pushes on the stack, may have left the
+     * shared Tessellator started (which would make every later draw throw "Already
+     * building!"), and may have left a model display list open for compilation.
+     */
+    private void recoverFromTileEntityFailure(int stackDepth)
+    {
+        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+
+        while (GL11.glGetInteger(GL11.GL_MODELVIEW_STACK_DEPTH) > stackDepth)
+        {
+            GlStateManager.popMatrix();
+        }
+
+        finishStrayTessellatorDraw();
+    }
+
+    private static void finishStrayTessellatorDraw()
+    {
+        try
+        {
+            Tessellator.getInstance().getBuffer().finishDrawing();
+        }
+        catch (IllegalStateException ignored)
+        {
+            // "Not building!": the normal case.
         }
     }
 
@@ -639,10 +725,54 @@ public class PreviewRenderer
 
         GlStateManager.rotate(rotation, 0f, 1f, 0f);
         GlStateManager.translate(-0.5f, -0.5f, -0.5f);
-        model.renderAll();
+        this.renderChestModel(model);
         GlStateManager.disableRescaleNormal();
         GlStateManager.popMatrix();
         GlStateManager.color(1f, 1f, 1f, 1f);
+    }
+
+    private static final WorldVertexBufferUploader WORLD_UPLOADER = new WorldVertexBufferUploader();
+
+    /**
+     * Draws the chest parts straight from their boxes into a private buffer. ModelRenderer.render
+     * compiles a display list through the shared Tessellator, which other mods hook and which
+     * breaks inside this off-screen pass.
+     */
+    private void renderChestModel(ModelChest model)
+    {
+        model.chestKnob.rotateAngleX = 0f;
+        this.renderChestPart(model.chestLid);
+        this.renderChestPart(model.chestKnob);
+        this.renderChestPart(model.chestBelow);
+    }
+
+    private void renderChestPart(ModelRenderer part)
+    {
+        if (part.isHidden || part.showModel == false)
+        {
+            return;
+        }
+
+        float scale = 0.0625f;
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(part.offsetX, part.offsetY, part.offsetZ);
+        GlStateManager.translate(part.rotationPointX * scale, part.rotationPointY * scale, part.rotationPointZ * scale);
+
+        if (part.rotateAngleZ != 0f) GlStateManager.rotate(part.rotateAngleZ * 57.295776f, 0f, 0f, 1f);
+        if (part.rotateAngleY != 0f) GlStateManager.rotate(part.rotateAngleY * 57.295776f, 0f, 1f, 0f);
+        if (part.rotateAngleX != 0f) GlStateManager.rotate(part.rotateAngleX * 57.295776f, 1f, 0f, 0f);
+
+        BufferBuilder buffer = new BufferBuilder(4096);
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.OLDMODEL_POSITION_TEX_NORMAL);
+
+        for (ModelBox box : part.cubeList)
+        {
+            box.render(buffer, scale);
+        }
+
+        buffer.finishDrawing();
+        WORLD_UPLOADER.draw(buffer);
+        GlStateManager.popMatrix();
     }
 
     private boolean isSameChest(BlockPos pos, BlockChest chest, EnumFacing facing)

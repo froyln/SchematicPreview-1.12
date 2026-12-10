@@ -1,9 +1,7 @@
 package dev.froyln.schematicpreview.gui;
 
-import java.awt.AlphaComposite;
-import java.awt.Color;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.IndexColorModel;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -18,14 +16,24 @@ import javax.imageio.stream.FileImageOutputStream;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-/** Java's built-in GIF sequence encoder with a looping animation header. */
+/**
+ * Java's built-in GIF sequence encoder with a looping animation header. Frames keep a
+ * transparent palette entry, so the exported GIF composites over whatever page shows it.
+ */
 public final class GifSequenceWriter implements Closeable
 {
+    /**
+     * GIF alpha is binary, so partial alpha collapses at the preview's own visibility
+     * threshold: its alpha test is {@code GL_GREATER 0.1}, i.e. alpha above 25/255 survives
+     * rendering. Fragments above that keep their colour at full opacity (water and glass stay
+     * visible, they just cannot be see-through in a GIF); below it they become the transparent
+     * entry instead of a fringe of mip-averaged colour.
+     */
+    private static final int ALPHA_CUTOFF = 26;
     private final ImageWriter writer;
     private final FileImageOutputStream output;
     private final int delayCentiseconds;
     private boolean firstFrame = true;
-    private static final Color BACKGROUND = new Color(13, 13, 13);
 
     public GifSequenceWriter(File file, int delayCentiseconds) throws IOException
     {
@@ -61,21 +69,69 @@ public final class GifSequenceWriter implements Closeable
 
     public void write(BufferedImage image, int delayCentiseconds) throws IOException
     {
-        BufferedImage opaqueImage = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = opaqueImage.createGraphics();
-        graphics.setColor(BACKGROUND);
-        graphics.fillRect(0, 0, opaqueImage.getWidth(), opaqueImage.getHeight());
-        graphics.setComposite(AlphaComposite.SrcOver);
-        graphics.drawImage(image, 0, 0, null);
-        graphics.dispose();
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
+        boolean hasTransparency = false;
 
-        IIOMetadata metadata = this.writer.getDefaultImageMetadata(new ImageTypeSpecifier(opaqueImage), (ImageWriteParam) null);
+        for (int i = 0; i < pixels.length; i++)
+        {
+            if (((pixels[i] >>> 24) & 0xFF) >= ALPHA_CUTOFF)
+            {
+                pixels[i] = 0xFF000000 | (pixels[i] & 0x00FFFFFF);
+            }
+            else
+            {
+                pixels[i] = 0x00000000;
+                hasTransparency = true;
+            }
+        }
+
+        byte[] red = new byte[256];
+        byte[] green = new byte[256];
+        byte[] blue = new byte[256];
+        byte[] alpha = new byte[256];
+        alpha[0] = 0;
+
+        for (int i = 1; i < 256; i++)
+        {
+            red[i] = (byte) (((i >> 5) & 7) * 255 / 7);
+            green[i] = (byte) (((i >> 2) & 7) * 255 / 7);
+            blue[i] = (byte) ((i & 3) * 255 / 3);
+            alpha[i] = (byte) 255;
+        }
+
+        // Index zero is reserved for transparency, so keep index one as opaque black.
+        blue[1] = 0;
+
+        IndexColorModel palette = new IndexColorModel(8, 256, red, green, blue, alpha);
+        BufferedImage frame = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_INDEXED, palette);
+
+        for (int i = 0; i < pixels.length; i++)
+        {
+            if ((pixels[i] >>> 24) == 0)
+            {
+                frame.getRaster().setSample(i % width, i / width, 0, 0);
+            }
+            else
+            {
+                int color = pixels[i];
+                int index = ((color >>> 16) & 0xE0)
+                        | ((((color >>> 8) & 0xFF) >>> 5) << 2)
+                        | ((color & 0xFF) >>> 6);
+                frame.getRaster().setSample(i % width, i / width, 0, Math.max(1, index));
+            }
+        }
+
+        IIOMetadata metadata = this.writer.getDefaultImageMetadata(new ImageTypeSpecifier(frame), (ImageWriteParam) null);
         String format = metadata.getNativeMetadataFormatName();
         Node root = metadata.getAsTree(format);
         Node control = getNode(root, "GraphicControlExtension");
-        setAttribute(control, "disposalMethod", "none");
+        // Index zero is reserved for transparent pixels; opaque colors use a 3-3-2 palette.
+        // Restore-to-background clears the previous frame's pixels between rotation frames.
+        setAttribute(control, "disposalMethod", "restoreToBackgroundColor");
         setAttribute(control, "userInputFlag", "FALSE");
-        setAttribute(control, "transparentColorFlag", "FALSE");
+        setAttribute(control, "transparentColorFlag", hasTransparency ? "TRUE" : "FALSE");
         setAttribute(control, "delayTime", Integer.toString(delayCentiseconds));
         setAttribute(control, "transparentColorIndex", "0");
 
@@ -90,7 +146,7 @@ public final class GifSequenceWriter implements Closeable
         }
 
         metadata.setFromTree(format, root);
-        this.writer.writeToSequence(new IIOImage(opaqueImage, null, metadata), this.writer.getDefaultWriteParam());
+        this.writer.writeToSequence(new IIOImage(frame, null, metadata), this.writer.getDefaultWriteParam());
         this.firstFrame = false;
     }
 

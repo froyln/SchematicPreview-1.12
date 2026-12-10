@@ -29,14 +29,14 @@ public final class GifExportJob
     private volatile boolean cancelled;
     @Nullable private volatile Throwable error;
 
-    public GifExportJob(Path schematicPath, int width, int height, int fps, int durationSeconds)
+    public GifExportJob(Path schematicPath, int width, int height, int fps, double durationSeconds)
     {
         if (GifCaptureMath.isValid(width, height, fps, durationSeconds) == false)
         {
             throw new IllegalArgumentException("GIF settings exceed supported limits");
         }
 
-        this.frameCount = fps * durationSeconds;
+        this.frameCount = GifCaptureMath.getFrameCount(fps, durationSeconds);
         this.fps = fps;
         String name = FileNameUtils.getFileNameWithoutExtension(schematicPath.getFileName().toString())
                 .replaceAll("[^A-Za-z0-9_-]", "_") + "_" + FileNameUtils.getDateTimeString();
