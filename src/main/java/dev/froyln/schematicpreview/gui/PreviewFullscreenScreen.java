@@ -59,6 +59,7 @@ public class PreviewFullscreenScreen extends BaseScreen
     private GenericButton toggleButton;
     private InteractableWidget keyboardFocus;
     private final Map<BaseTextFieldWidget, String> fieldStartValues = new HashMap<>();
+    @Nullable private double[] fieldStartCrop;
     private final Map<InteractableWidget, Integer> panelWidgetY = new java.util.IdentityHashMap<>();
     private GenericButton titleButton;
     private LabelWidget interactionHint;
@@ -128,6 +129,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         super.reAddActiveWidgets();
         this.keyboardFocus = null;
         this.fieldStartValues.clear();
+        this.fieldStartCrop = null;
 
         if (this.widget == null)
         {
@@ -1048,7 +1050,15 @@ public class PreviewFullscreenScreen extends BaseScreen
             String original = this.fieldStartValues.remove(focusedField);
             focusedField.setFocused(false);
             if (original == null) original = this.getCommittedFieldValue(focusedField);
-            this.restoreFieldValue(focusedField, original);
+            if (focusedField == this.cropWidthField || focusedField == this.cropHeightField)
+            {
+                if (this.widget != null) this.widget.restoreCropFraming(this.fieldStartCrop);
+                this.fieldStartCrop = null;
+            }
+            else
+            {
+                this.restoreFieldValue(focusedField, original);
+            }
             focusedField.setTextNoNotify(original);
             return true;
         }
@@ -1069,7 +1079,7 @@ public class PreviewFullscreenScreen extends BaseScreen
                 {
                     BaseTextFieldWidget nextField = (BaseTextFieldWidget) this.keyboardFocus;
                     nextField.setFocused(true);
-                    this.fieldStartValues.put(nextField, nextField.getText());
+                    this.rememberFieldStart(nextField);
                 }
                 this.revealKeyboardFocus();
             }
@@ -1080,7 +1090,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         if (focusedField != null)
         {
             boolean handled = super.onKeyTyped(keyCode, scanCode, modifiers);
-            if (keyCode == Keys.KEY_ENTER && handled) this.fieldStartValues.put(focusedField, focusedField.getText());
+            if (keyCode == Keys.KEY_ENTER && handled) this.rememberFieldStart(focusedField);
             return handled;
         }
 
@@ -1103,7 +1113,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         BaseTextFieldWidget field = this.getFocusedField();
         if (field != null)
         {
-            if (field != this.keyboardFocus) this.fieldStartValues.put(field, field.getText());
+            if (field != this.keyboardFocus) this.rememberFieldStart(field);
             this.keyboardFocus = field;
         }
         else
@@ -1190,10 +1200,18 @@ public class PreviewFullscreenScreen extends BaseScreen
             else if (field == this.heightField) this.setCaptureHeight(text);
             else if (field == this.fpsField) this.captureFps = Integer.parseInt(text);
             else if (field == this.durationField) this.captureDuration = Double.parseDouble(text);
-            else if (field == this.cropWidthField) this.setCropWidth(text);
-            else if (field == this.cropHeightField) this.setCropHeight(text);
         }
         catch (NumberFormatException ignored) {}
+    }
+
+    private void rememberFieldStart(BaseTextFieldWidget field)
+    {
+        this.fieldStartValues.put(field, field.getText());
+
+        if (field == this.cropWidthField || field == this.cropHeightField)
+        {
+            this.fieldStartCrop = this.widget != null ? this.widget.copyCropFraming() : null;
+        }
     }
 
     private void requestSizedImage(Consumer<BufferedImage> onImage)

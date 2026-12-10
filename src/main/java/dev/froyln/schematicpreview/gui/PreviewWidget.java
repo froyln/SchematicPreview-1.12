@@ -891,6 +891,28 @@ public class PreviewWidget extends InteractableWidget
         this.cropFraming = null;
     }
 
+    @Nullable
+    double[] copyCropFraming()
+    {
+        return this.hasCropSelection() && this.cropFraming != null ? this.cropFraming.clone() : null;
+    }
+
+    void restoreCropFraming(@Nullable double[] framing)
+    {
+        if (framing == null || this.getWidth() <= 0 || this.getHeight() <= 0)
+        {
+            this.resetCrop();
+            return;
+        }
+
+        int[] bounds = CaptureCropMath.bounds(framing, this.getWidth(), this.getHeight());
+        this.cropWidth = Math.min(this.getWidth(), bounds[2]);
+        this.cropHeight = Math.min(this.getHeight(), bounds[3]);
+        this.cropX = MathHelper.clamp(bounds[0], 0, this.getWidth() - this.cropWidth);
+        this.cropY = MathHelper.clamp(bounds[1], 0, this.getHeight() - this.cropHeight);
+        this.updateCropFraming();
+    }
+
     private int getCropCorner(int x, int y)
     {
         int half = CROP_HANDLE_SIZE / 2;
