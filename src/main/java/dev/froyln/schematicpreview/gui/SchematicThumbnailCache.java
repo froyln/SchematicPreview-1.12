@@ -169,9 +169,14 @@ public final class SchematicThumbnailCache
 
     private static void delete(@Nullable Entry entry)
     {
-        if (entry != null && entry.textureId != 0)
+        if (entry != null)
         {
-            TextureUtil.deleteTexture(entry.textureId);
+            entry.imageFuture.cancel(false);
+
+            if (entry.textureId != 0)
+            {
+                TextureUtil.deleteTexture(entry.textureId);
+            }
         }
     }
 
@@ -189,7 +194,22 @@ public final class SchematicThumbnailCache
             this.modified = modified;
             this.size = size;
             this.lastStat = lastStat;
-            this.imageFuture = CompletableFuture.supplyAsync(() -> SchematicThumbnailReader.read(path), LOADER);
+            this.imageFuture = new CompletableFuture<>();
+            Runnable task = () -> {
+                if (this.imageFuture.isCancelled() == false)
+                {
+                    try
+                    {
+                        this.imageFuture.complete(SchematicThumbnailReader.read(path));
+                    }
+                    catch (RuntimeException e)
+                    {
+                        this.imageFuture.completeExceptionally(e);
+                    }
+                }
+            };
+            this.imageFuture.whenComplete((image, error) -> LOADER.remove(task));
+            LOADER.execute(task);
         }
     }
 
