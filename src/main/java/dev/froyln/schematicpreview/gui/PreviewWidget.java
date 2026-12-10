@@ -56,6 +56,7 @@ public class PreviewWidget extends InteractableWidget
     private double centerZ;
     private double defaultDistance;
     private boolean usingPreset = true;
+    private boolean hasSelectedPreset;
     private float presetYRot = 45f;
     private float presetXRot = 30f;
     private int lastFitWidth;
@@ -150,10 +151,12 @@ public class PreviewWidget extends InteractableWidget
 
     public void resetView(float yRot, float xRot)
     {
+        this.presetYRot = yRot;
+        this.presetXRot = xRot;
+        this.hasSelectedPreset = true;
+
         if (this.cameraInitialized)
         {
-            this.presetYRot = yRot;
-            this.presetXRot = xRot;
             this.targetX = this.centerX;
             this.targetY = this.centerY;
             this.targetZ = this.centerZ;
@@ -525,8 +528,9 @@ public class PreviewWidget extends InteractableWidget
             this.maxDistance = this.defaultDistance * 8.0;
             this.lastFitWidth = width;
             this.lastFitHeight = height;
-            this.yRot = (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue();
-            this.xRot = (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue();
+            this.yRot = this.hasSelectedPreset ? this.presetYRot : (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue();
+            this.xRot = this.hasSelectedPreset ? MathHelper.clamp(this.presetXRot, -90f, 90f) :
+                    (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue();
             this.presetYRot = this.yRot;
             this.presetXRot = this.xRot;
             this.cameraInitialized = true;
