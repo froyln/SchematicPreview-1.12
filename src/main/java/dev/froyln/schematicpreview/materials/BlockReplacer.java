@@ -61,6 +61,7 @@ public final class BlockReplacer
         IBlockState newBase = newBlock.getStateFromMeta(newMeta);
         long count = 0;
         long removedCompanions = 0;
+        long addedCompanions = 0;
         LayerRange layerRange = placement != null ? DataManager.getRenderLayerRange().copy() : null;
 
         for (String regionName : regionNames)
@@ -118,6 +119,20 @@ public final class BlockReplacer
                                 continue;
                             }
 
+                            BlockPos newPlantTop = null;
+
+                            if (newBlock instanceof BlockDoublePlant && newBlock != state.getBlock())
+                            {
+                                newPlantTop = pos.up();
+
+                                if (isWithin(newPlantTop, min, max) == false ||
+                                    (newPlantTop.equals(companion) == false &&
+                                     container.getBlockState(x, y + 1, z).getBlock() != Blocks.AIR))
+                                {
+                                    continue;
+                                }
+                            }
+
                             container.setBlockState(x, y, z, replacement);
                             ++count;
 
@@ -132,6 +147,13 @@ public final class BlockReplacer
                                     replaceBlockEntityData(region, companion, Blocks.AIR, 0);
                                     ++removedCompanions;
                                 }
+
+                                if (newPlantTop != null)
+                                {
+                                    IBlockState upper = replacement.withProperty(BlockDoublePlant.HALF, BlockDoublePlant.EnumBlockHalf.UPPER);
+                                    container.setBlockState(x, y + 1, z, upper);
+                                    ++addedCompanions;
+                                }
                             }
                         }
                     }
@@ -143,11 +165,11 @@ public final class BlockReplacer
         {
             SchematicMetadata meta = schematic.getMetadata();
 
-            long removed = removedCompanions + (newBlock == Blocks.AIR ? count : 0);
+            long delta = addedCompanions - removedCompanions - (newBlock == Blocks.AIR ? count : 0);
 
-            if (meta.getTotalBlocks() >= 0 && removed > 0)
+            if (meta.getTotalBlocks() >= 0 && delta != 0)
             {
-                meta.setTotalBlocks(Math.max(0, meta.getTotalBlocks() - removed));
+                meta.setTotalBlocks(Math.max(0, meta.getTotalBlocks() + delta));
             }
 
             meta.setTimeModifiedToNow();
