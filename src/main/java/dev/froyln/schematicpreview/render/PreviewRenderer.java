@@ -67,7 +67,6 @@ public class PreviewRenderer
     private float sortedCameraX = Float.NaN;
     private float sortedCameraY = Float.NaN;
     private float sortedCameraZ = Float.NaN;
-    private boolean chestRenderFailed;
     private final ModelChest singleChestModel = new ModelChest();
     private final ModelChest doubleChestModel = new ModelLargeChest();
     private static final ResourceLocation CHEST_TEXTURE = new ResourceLocation("textures/entity/chest/normal.png");
@@ -598,17 +597,17 @@ public class PreviewRenderer
 
         for (BlockPos pos : this.tileEntityPositions)
         {
+            if (this.failedTileEntities.contains(pos))
+            {
+                continue;
+            }
+
             // End portals enable lighting on return; isolate each following tile model.
             this.resetTileEntityState();
             IBlockState state = this.access.getBlockState(pos);
 
             if (state.getBlock() instanceof BlockChest)
             {
-                if (this.chestRenderFailed)
-                {
-                    continue;
-                }
-
                 // Lazy model display-list compilation draws through the shared Tessellator;
                 // it throws "Already building!" if anything left it started.
                 finishStrayTessellatorDraw();
@@ -619,7 +618,7 @@ public class PreviewRenderer
                 }
                 catch (Throwable t)
                 {
-                    this.chestRenderFailed = true;
+                    this.failedTileEntities.add(pos);
                     this.recoverFromTileEntityFailure(stackDepth);
                 }
 
@@ -628,7 +627,7 @@ public class PreviewRenderer
 
             TileEntity te = this.access.getTileEntity(pos);
 
-            if (te == null || this.failedTileEntities.contains(pos))
+            if (te == null)
             {
                 continue;
             }
