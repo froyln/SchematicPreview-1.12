@@ -48,6 +48,8 @@ public class PreviewRenderer
     // ponytail: fixed per-tick tessellation budget, not configurable - revisit if a huge
     // schematic visibly stalls the side panel in testing.
     private static final int TESSELLATE_BUDGET_PER_TICK = 4096;
+    private static Framebuffer captureFramebuffer;
+    private static java.nio.IntBuffer capturePixels;
 
     private SchematicBlockAccess access;
     private List<BlockPos> tileEntityPositions;
@@ -433,14 +435,13 @@ public class PreviewRenderer
         GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
         GL11.glGetInteger(GL11.GL_SCISSOR_BOX, scissor);
         boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
-        Framebuffer captureFbo = null;
         GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
         try
         {
             // A GUI widget may call capture while its own scissor clip is active. Do not
             // apply screen-space clip coordinates to the independent capture framebuffer.
-            captureFbo = new Framebuffer(width, height, true);
+            Framebuffer captureFbo = getCaptureFramebuffer(width, height);
             captureFbo.bindFramebuffer(true);
             this.draw(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
                       renderTileEntities, transparentBackground, cropCenterX, cropCenterY, cropHeight, brightness, gammaOverride);
@@ -450,12 +451,14 @@ public class PreviewRenderer
             GlStateManager.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0);
             GlStateManager.bindTexture(captureFbo.framebufferTexture);
 
-            java.nio.IntBuffer pixelBuffer = org.lwjgl.BufferUtils.createIntBuffer(width * height);
-            GlStateManager.glGetTexImage(GL11.GL_TEXTURE_2D, 0, org.lwjgl.opengl.GL12.GL_BGRA,
-                                          org.lwjgl.opengl.GL12.GL_UNSIGNED_INT_8_8_8_8_REV, pixelBuffer);
+            if (capturePixels == null || capturePixels.capacity() < width * height)
+            {
+                capturePixels = org.lwjgl.BufferUtils.createIntBuffer(width * height);
+            }
 
-            int[] pixels = new int[width * height];
-            pixelBuffer.get(pixels);
+            capturePixels.clear();
+            GlStateManager.glGetTexImage(GL11.GL_TEXTURE_2D, 0, org.lwjgl.opengl.GL12.GL_BGRA,
+                                          org.lwjgl.opengl.GL12.GL_UNSIGNED_INT_8_8_8_8_REV, capturePixels);
 
             // GL rows are bottom-to-top, and blending into transparent black stores premultiplied RGB.
             int imageType = transparentBackground ? java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE : java.awt.image.BufferedImage.TYPE_INT_ARGB;
@@ -464,35 +467,55 @@ public class PreviewRenderer
 
             for (int row = 0; row < height; row++)
             {
-                System.arraycopy(pixels, (height - 1 - row) * width, imagePixels, row * width, width);
+                capturePixels.position((height - 1 - row) * width);
+                capturePixels.get(imagePixels, row * width, width);
             }
 
             return image;
         }
         finally
         {
-            try
+            Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+            GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
+            GL11.glScissor(scissor.get(0), scissor.get(1), scissor.get(2), scissor.get(3));
+
+            if (scissorEnabled)
             {
-                if (captureFbo != null)
-                {
-                    captureFbo.deleteFramebuffer();
-                }
+                GL11.glEnable(GL11.GL_SCISSOR_TEST);
             }
-            finally
+            else
             {
-                Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
-                GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
-                GL11.glScissor(scissor.get(0), scissor.get(1), scissor.get(2), scissor.get(3));
-                if (scissorEnabled)
-                {
-                    GL11.glEnable(GL11.GL_SCISSOR_TEST);
-                }
-                else
-                {
-                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
-                }
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
             }
         }
+    }
+
+    private static Framebuffer getCaptureFramebuffer(int width, int height)
+    {
+        if (captureFramebuffer != null &&
+            (captureFramebuffer.framebufferWidth != width || captureFramebuffer.framebufferHeight != height))
+        {
+            captureFramebuffer.deleteFramebuffer();
+            captureFramebuffer = null;
+        }
+
+        if (captureFramebuffer == null)
+        {
+            captureFramebuffer = new Framebuffer(width, height, true);
+        }
+
+        return captureFramebuffer;
+    }
+
+    public static void releaseCapture()
+    {
+        if (captureFramebuffer != null)
+        {
+            captureFramebuffer.deleteFramebuffer();
+            captureFramebuffer = null;
+        }
+
+        capturePixels = null;
     }
 
     private void drawLayer(BlockRenderLayer layer)

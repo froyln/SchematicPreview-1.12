@@ -1097,6 +1097,11 @@ public class PreviewWidget extends InteractableWidget
         this.cancelGifExport();
         this.pendingCapture = null;
 
+        if (this.sidePanelWidget == false)
+        {
+            PreviewRenderer.releaseCapture();
+        }
+
         if (this.fbo != null)
         {
             this.fbo.deleteFramebuffer();
