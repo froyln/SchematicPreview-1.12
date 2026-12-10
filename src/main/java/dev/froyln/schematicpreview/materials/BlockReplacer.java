@@ -8,6 +8,9 @@ import javax.annotation.Nullable;
 import org.apache.commons.lang3.tuple.Pair;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockBed;
+import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockDoublePlant;
 import net.minecraft.block.ITileEntityProvider;
 import net.minecraft.block.properties.IProperty;
 import net.minecraft.block.state.IBlockState;
@@ -57,6 +60,7 @@ public final class BlockReplacer
         Map<IBlockState, Boolean> matches = new IdentityHashMap<>();
         IBlockState newBase = newBlock.getStateFromMeta(newMeta);
         long count = 0;
+        long removedCompanions = 0;
         LayerRange layerRange = placement != null ? DataManager.getRenderLayerRange().copy() : null;
 
         for (String regionName : regionNames)
@@ -106,12 +110,28 @@ public final class BlockReplacer
                                 continue;
                             }
 
+                            BlockPos pos = new BlockPos(x, y, z);
+                            BlockPos companion = newBlock != state.getBlock() ? getCompanion(container, size, pos, state) : null;
+
+                            if (companion != null && isWithin(companion, min, max) == false)
+                            {
+                                continue;
+                            }
+
                             container.setBlockState(x, y, z, replacement);
                             ++count;
 
                             if (newBlock != state.getBlock())
                             {
-                                replaceBlockEntityData(region, new BlockPos(x, y, z), newBlock, newMeta);
+                                replaceBlockEntityData(region, pos, newBlock, newMeta);
+
+                                if (companion != null)
+                                {
+                                    container.setBlockState(companion.getX(), companion.getY(), companion.getZ(),
+                                            Blocks.AIR.getDefaultState());
+                                    replaceBlockEntityData(region, companion, Blocks.AIR, 0);
+                                    ++removedCompanions;
+                                }
                             }
                         }
                     }
@@ -123,10 +143,11 @@ public final class BlockReplacer
         {
             SchematicMetadata meta = schematic.getMetadata();
 
-            // Air is never a material list row, so a count change can only be non-air -> air.
-            if (meta.getTotalBlocks() >= 0 && newBlock == Blocks.AIR)
+            long removed = removedCompanions + (newBlock == Blocks.AIR ? count : 0);
+
+            if (meta.getTotalBlocks() >= 0 && removed > 0)
             {
-                meta.setTotalBlocks(meta.getTotalBlocks() - count);
+                meta.setTotalBlocks(Math.max(0, meta.getTotalBlocks() - removed));
             }
 
             meta.setTimeModifiedToNow();
@@ -147,13 +168,60 @@ public final class BlockReplacer
 
         for (ItemStack required : cache.getItems(state))
         {
-            if (required.getItem() == stack.getItem() && required.getMetadata() == stack.getMetadata())
+            if (required.isEmpty() == false && required.getItem() == stack.getItem() && required.getMetadata() == stack.getMetadata())
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    @Nullable
+    private static BlockPos getCompanion(ILitematicaBlockStateContainer container, Vec3i size, BlockPos pos, IBlockState state)
+    {
+        Block block = state.getBlock();
+        BlockPos other;
+
+        if (block instanceof BlockDoor && state.getValue(BlockDoor.HALF) == BlockDoor.EnumDoorHalf.LOWER ||
+            block instanceof BlockDoublePlant && state.getValue(BlockDoublePlant.HALF) == BlockDoublePlant.EnumBlockHalf.LOWER)
+        {
+            other = pos.up();
+        }
+        else if (block instanceof BlockBed && state.getValue(BlockBed.PART) == BlockBed.EnumPartType.FOOT)
+        {
+            other = pos.offset(state.getValue(BlockBed.FACING));
+        }
+        else
+        {
+            return null;
+        }
+
+        if (other.getX() < 0 || other.getX() >= size.getX() || other.getY() < 0 ||
+            other.getY() >= size.getY() || other.getZ() < 0 || other.getZ() >= size.getZ())
+        {
+            return null;
+        }
+
+        IBlockState otherState = container.getBlockState(other.getX(), other.getY(), other.getZ());
+
+        if (otherState.getBlock() != block)
+        {
+            return null;
+        }
+
+        boolean matches = block instanceof BlockDoor ? otherState.getValue(BlockDoor.HALF) == BlockDoor.EnumDoorHalf.UPPER :
+                block instanceof BlockDoublePlant ? otherState.getValue(BlockDoublePlant.HALF) == BlockDoublePlant.EnumBlockHalf.UPPER :
+                otherState.getValue(BlockBed.PART) == BlockBed.EnumPartType.HEAD &&
+                otherState.getValue(BlockBed.FACING) == state.getValue(BlockBed.FACING);
+        return matches ? other : null;
+    }
+
+    private static boolean isWithin(BlockPos pos, Vec3i min, Vec3i max)
+    {
+        return pos.getX() >= min.getX() && pos.getX() <= max.getX() &&
+               pos.getY() >= min.getY() && pos.getY() <= max.getY() &&
+               pos.getZ() >= min.getZ() && pos.getZ() <= max.getZ();
     }
 
     /**
