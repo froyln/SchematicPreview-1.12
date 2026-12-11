@@ -60,7 +60,15 @@ public final class SchematicFileWriter
             }
             finally
             {
-                Files.deleteIfExists(temporary);
+                try
+                {
+                    Files.deleteIfExists(temporary);
+                }
+                catch (IOException e)
+                {
+                    org.apache.logging.log4j.LogManager.getLogger("SchematicPreview")
+                            .warn("Could not remove temporary schematic {}", temporary, e);
+                }
             }
         }
         catch (FileAlreadyExistsException e)
