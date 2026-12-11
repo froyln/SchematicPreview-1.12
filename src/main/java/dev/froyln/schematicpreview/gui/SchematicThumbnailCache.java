@@ -3,7 +3,7 @@ package dev.froyln.schematicpreview.gui;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -14,6 +14,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
 
+import dev.froyln.schematicpreview.materials.SchematicFileRevision;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GlStateManager;
@@ -104,16 +105,21 @@ public final class SchematicThumbnailCache
 
         try
         {
-            FileTime modified = Files.getLastModifiedTime(path);
-            long size = Files.size(path);
+            BasicFileAttributes revision = Files.readAttributes(path, BasicFileAttributes.class);
 
-            if (entry == null || entry.modified.equals(modified) == false || entry.size != size)
+            if (revision.isRegularFile() == false)
+            {
+                delete(ENTRIES.remove(path));
+                return null;
+            }
+
+            if (entry == null || SchematicFileRevision.sameRevision(entry.revision, revision) == false)
             {
                 if (entry != null)
                 {
                     delete(ENTRIES.remove(path));
                 }
-                entry = new Entry(path, modified, size, now);
+                entry = new Entry(path, revision, now);
                 ENTRIES.put(path, entry);
             }
             else
@@ -182,17 +188,15 @@ public final class SchematicThumbnailCache
 
     private static final class Entry
     {
-        private final FileTime modified;
-        private final long size;
+        private final BasicFileAttributes revision;
         private long lastStat;
         private final CompletableFuture<java.awt.image.BufferedImage> imageFuture;
         @Nullable private java.awt.image.BufferedImage image;
         private int textureId;
 
-        Entry(Path path, FileTime modified, long size, long lastStat)
+        Entry(Path path, BasicFileAttributes revision, long lastStat)
         {
-            this.modified = modified;
-            this.size = size;
+            this.revision = revision;
             this.lastStat = lastStat;
             this.imageFuture = new CompletableFuture<>();
             Runnable task = () -> {
