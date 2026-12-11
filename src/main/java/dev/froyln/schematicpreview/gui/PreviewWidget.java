@@ -478,6 +478,14 @@ public class PreviewWidget extends InteractableWidget
 
         if (net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() == false)
         {
+            this.cancelGifExport();
+            if (this.pendingCapture != null)
+            {
+                Consumer<BufferedImage> callback = this.pendingCapture;
+                this.pendingCapture = null;
+                callback.accept(null);
+            }
+
             PreviewRenderUtils.renderPlaceholder(x, y, width, height, z, "schematicpreview.label.preview.unavailable", ctx);
             return;
         }
@@ -687,7 +695,7 @@ public class PreviewWidget extends InteractableWidget
 
     public void requestCapture(int width, int height, boolean fit, boolean crop, Consumer<BufferedImage> callback)
     {
-        if (this.cameraInitialized == false || this.fbo == null || GifCaptureMath.areDimensionsValid(width, height) == false)
+        if (this.isReadyForExport() == false || GifCaptureMath.areDimensionsValid(width, height) == false)
         {
             callback.accept(null);
             return;
@@ -707,7 +715,7 @@ public class PreviewWidget extends InteractableWidget
 
     public GifExportJob startGifExport(int width, int height, int fps, double durationSeconds, boolean fit, boolean crop)
     {
-        if (this.cameraInitialized == false || this.previewRenderer == null || this.previewRenderer.isTessellationDone() == false)
+        if (this.isReadyForExport() == false)
         {
             throw new IllegalArgumentException("Preview is not ready");
         }
@@ -748,7 +756,8 @@ public class PreviewWidget extends InteractableWidget
 
     public boolean isReadyForExport()
     {
-        return this.cameraInitialized && this.fbo != null && this.previewRenderer != null && this.previewRenderer.isTessellationDone();
+        return net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() &&
+                this.cameraInitialized && this.fbo != null && this.previewRenderer != null && this.previewRenderer.isTessellationDone();
     }
 
     @Nullable
