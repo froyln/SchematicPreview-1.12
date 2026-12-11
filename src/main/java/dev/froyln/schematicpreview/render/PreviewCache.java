@@ -3,7 +3,6 @@ package dev.froyln.schematicpreview.render;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Iterator;
 import java.util.HashMap;
@@ -287,9 +286,15 @@ public final class PreviewCache
 
         try
         {
-            FileTime modified = Files.getLastModifiedTime(directory);
+            BasicFileAttributes revision = Files.readAttributes(directory, BasicFileAttributes.class);
 
-            if (cached != null && cached.filter == filter && modified.equals(cached.modified))
+            if (revision.isDirectory() == false)
+            {
+                FIRST_SCHEMATICS.put(directory, new DirectoryPreview(filter, null, now, null));
+                return null;
+            }
+
+            if (cached != null && cached.filter == filter && SchematicFileRevision.sameRevision(cached.revision, revision))
             {
                 cached.checked = now;
                 return cached.file;
@@ -298,7 +303,7 @@ public final class PreviewCache
             try (Stream<Path> stream = Files.list(directory))
             {
                 Path file = stream.filter(Files::isRegularFile).filter(filter).min(Path::compareTo).orElse(null);
-                FIRST_SCHEMATICS.put(directory, new DirectoryPreview(filter, modified, now, file));
+                FIRST_SCHEMATICS.put(directory, new DirectoryPreview(filter, revision, now, file));
                 return file;
             }
         }
@@ -312,14 +317,14 @@ public final class PreviewCache
     private static final class DirectoryPreview
     {
         private final Predicate<Path> filter;
-        @Nullable private final FileTime modified;
+        @Nullable private final BasicFileAttributes revision;
         @Nullable private final Path file;
         private long checked;
 
-        private DirectoryPreview(Predicate<Path> filter, @Nullable FileTime modified, long checked, @Nullable Path file)
+        private DirectoryPreview(Predicate<Path> filter, @Nullable BasicFileAttributes revision, long checked, @Nullable Path file)
         {
             this.filter = filter;
-            this.modified = modified;
+            this.revision = revision;
             this.checked = checked;
             this.file = file;
         }
