@@ -306,7 +306,7 @@ public class PreviewRenderer
 
         // Tile entity renderers sample the lightmap unit unconditionally; a 1x1 white texture
         // there is the full-bright identity. Must switch units via GlStateManager (it caches
-        // per-unit state), never the raw OpenGlHelper.setActiveTexture - see AGENTS.md Gotchas.
+        // per-unit state), never the raw OpenGlHelper.setActiveTexture - see docs/development.md Gotchas.
         GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
         GlStateManager.enableTexture2D();
         GlStateManager.bindTexture(getSchematicLightmapTexture(brightness, gammaOverride));

@@ -8,7 +8,7 @@ import dev.froyln.schematicpreview.mixin.LitematicaBlockStateContainerFullAccess
 /**
  * Plain call site for {@code LitematicaBlockStateContainerFullAccessor}. Must live outside the
  * mixin package and outside any mixin's injected method - both cases fail at runtime, not at
- * compile time. See AGENTS.md Gotchas.
+ * compile time. See docs/development.md Gotchas.
  */
 public final class ContainerAccessors
 {

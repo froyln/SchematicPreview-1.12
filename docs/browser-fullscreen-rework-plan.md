@@ -236,7 +236,7 @@ Cancellation and transparent GIF behavior remain intact.
 Run focused existing math/encoding checks, adding narrow checks for new crop,
 validation, and file-preservation logic. Run ./gradlew build with pinned JDK 8.
 Then test only the existing Prism instance 1.12.2-ai-masabehavior and its test
-world, with the required network namespace and game boundaries in AGENTS.md.
+world, in a disposable, network-isolated test instance.
 Never use runClient or create another instance. Validate images present/missing,
 thumbnail round trip, no list tessellation, directory icons, tile layouts,
 custom values, GUI scaling, lighting isolation, crop shapes, PNG/GIF consistency,

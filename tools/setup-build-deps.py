@@ -4,9 +4,9 @@ project needs but can't get from a normal Gradle repository.
 
 1. JDK 8 (Temurin 8u302) into .jdk-cache/ - the system's JDK 8u504+ hits a ForgeGradle
    2.3 deobfuscation bug (java.util.zip.ZipException: invalid entry compressed size),
-   see AGENTS.md -> Gotchas. Skipped if .jdk-cache/jdk8u302-b08 already exists.
+   see docs/development.md -> Gotchas. Skipped if .jdk-cache/jdk8u302-b08 already exists.
 2. Litematica's .litemod into libs/, repacked STORED (uncompressed) - the extra fix that
-   was still needed on top of the JDK pin, same bug, see AGENTS.md -> Gotchas.
+   was still needed on top of the JDK pin, same bug, see docs/development.md -> Gotchas.
 
 Run once before the first build, or whenever bumping build.properties -> litematica_version:
     python3 tools/setup-build-deps.py

@@ -8,7 +8,7 @@ import fi.dy.masa.malilib.gui.BaseScreen;
 /**
  * malilib 0.54 resizes popups to the whole window unless {@code useWindowDimensions} is
  * cleared; 0.53 (what we compile against) has no such setter, so it's looked up reflectively.
- * See AGENTS.md Gotchas.
+ * See docs/development.md Gotchas.
  */
 public final class PopupScreenCompat
 {

@@ -50,7 +50,7 @@ re-implemented from scratch:
 - **Open schematics folder:** in Litematica's main menu, under *Configuration menu*. Opens
   the folder Litematica loads schematics from (`schematics/` in the game directory).
 
-Design notes: `AGENTS.md`, `docs/port-design.md`.
+Design notes: `docs/development.md`, `docs/port-design.md`.
 
 ## Requirements (runtime)
 
@@ -80,7 +80,7 @@ export JAVA_HOME=$PWD/.jdk-cache/jdk8u302-b08
 
 **Use the pinned JDK, not your system's JDK 8** if it's a recent build (8u402+): ForgeGradle
 2.3's deobfuscator hits a real `java.util.zip.ZipException` on newer JDK 8 point releases.
-See `AGENTS.md` → Gotchas for why, and `tools/setup-build-deps.py` for the fix.
+See `docs/development.md` → Gotchas for why, and `tools/setup-build-deps.py` for the fix.
 
 Litematica LiteLoader isn't published to a Maven repo, hence the script — it downloads
 `litematica-liteloader-1.12.2-<version>.litemod` from

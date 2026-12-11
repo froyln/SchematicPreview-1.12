@@ -1,6 +1,6 @@
 # Port design: SchematicPreview → LiteLoader 1.12.2
 
-Companion to `AGENTS.md` (facts). This document is the *how*: which
+Companion to `docs/development.md` (facts). This document is the *how*: which
 Litematica/MaLiLib hooks are used, how the 3D preview is rendered on the 1.12.2 pipeline,
 the build setup, and the risks. Every `file:line` below was checked against the reference
 sources (Litematica `1db931a6`, MaLiLib `2b8e96ce`).
@@ -227,7 +227,7 @@ Definition of done per task = its acceptance items + `./gradlew build` exit 0.
 | Mixin `@Inject` into `reCreateSubWidgets` misses future Litematica versions | low | version pinned (0.31.4 is the final 1.12.2 build) |
 | Off-thread schematic parsing calls `MessageDispatcher` (GUI) on failure | low | catch inside the future, log only, return null |
 
-## 9. Decisions still open (defaults chosen, change in AGENTS.md if you disagree)
+## 9. Decisions still open (defaults chosen, change in docs/development.md if you disagree)
 
 - Package `dev.froyln.schematicpreview`, mod id `schematicpreview`, file `schematicpreview-liteloader-1.12.2-<ver>.litemod`.
 - License: LGPL-3.0 (same as Litematica/MaLiLib) — set in T6.

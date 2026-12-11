@@ -137,7 +137,7 @@ public final class ScreenshotUtil
     /**
      * Under Wayland the game is an XWayland client and the compositor's clipboard bridge
      * truncates AWT's INCR transfer for large images, so hand the PNG to {@code wl-copy}
-     * (a native owner) and fall back to AWT only if it isn't installed. See AGENTS.md Gotchas.
+     * (a native owner) and fall back to AWT only if it isn't installed. See docs/development.md Gotchas.
      */
     private static boolean copyViaWlCopy(BufferedImage image)
     {

@@ -93,7 +93,7 @@ brightness difference inconclusive. Blocks use the shared
 
 Implement the steps below in order. Reuse the existing renderer, preview cache,
 camera controls, and render-frame capture path. Keep Java 8 and LiteLoader 1.12.2
-compatibility, and follow the clean-room rules in AGENTS.md.
+compatibility, and follow the clean-room rules in docs/development.md.
 
 ## 1. Investigate and fix texture glitches
 
