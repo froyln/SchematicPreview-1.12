@@ -615,6 +615,7 @@ public class PreviewWidget extends InteractableWidget
             if (this.fbo != null)
             {
                 this.fbo.deleteFramebuffer();
+                this.fbo = null;
             }
 
             this.fbo = new Framebuffer(texWidth, texHeight, true);
@@ -632,12 +633,17 @@ public class PreviewWidget extends InteractableWidget
         }
 
         boolean fit = this.showFitCapture && this.cropSelecting == false;
-        renderer.draw(texWidth, texHeight, fov, this.yRot, this.xRot, fit ? this.defaultDistance : this.distance,
-                      fit ? this.centerX : this.targetX, fit ? this.centerY : this.targetY, fit ? this.centerZ : this.targetZ,
-                      Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false,
-                      this.sidePanelWidget ? 15f : this.brightness, this.sidePanelWidget == false && this.gammaOverride);
-
-        this.mc.getFramebuffer().bindFramebuffer(true);
+        try
+        {
+            renderer.draw(texWidth, texHeight, fov, this.yRot, this.xRot, fit ? this.defaultDistance : this.distance,
+                          fit ? this.centerX : this.targetX, fit ? this.centerY : this.targetY, fit ? this.centerZ : this.targetZ,
+                          Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false,
+                          this.sidePanelWidget ? 15f : this.brightness, this.sidePanelWidget == false && this.gammaOverride);
+        }
+        finally
+        {
+            this.mc.getFramebuffer().bindFramebuffer(true);
+        }
     }
 
     private void renderOverlayButtons(int x, int y, ScreenContext ctx)

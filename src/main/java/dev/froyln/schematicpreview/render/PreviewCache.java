@@ -195,6 +195,7 @@ public final class PreviewCache
             if (preview.fbo != null)
             {
                 preview.fbo.deleteFramebuffer();
+                preview.fbo = null;
             }
 
             preview.fbo = new Framebuffer(pixelWidth, pixelHeight, true);
@@ -207,13 +208,19 @@ public final class PreviewCache
         if (preview.rendered == false || preview.signature != signature || renderer.isTessellationDone() == false)
         {
             preview.fbo.bindFramebuffer(true);
-            Vec3d center = renderer.getCenter();
-            double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
-            renderer.draw(pixelWidth, pixelHeight, fov, (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue(),
-                    (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue(),
-                    renderer.getDefaultDistance(fov, (double) width / height), center.x, center.y, center.z,
-                    Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
-            Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+            try
+            {
+                Vec3d center = renderer.getCenter();
+                double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
+                renderer.draw(pixelWidth, pixelHeight, fov, (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue(),
+                        (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue(),
+                        renderer.getDefaultDistance(fov, (double) width / height), center.x, center.y, center.z,
+                        Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
+            }
+            finally
+            {
+                Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+            }
             preview.rendered = renderer.isTessellationDone();
             preview.signature = signature;
         }
