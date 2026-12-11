@@ -75,6 +75,16 @@ public final class GifSequenceCheck
         {
             reader.dispose();
         }
+
+        if (args.length > 1)
+        {
+            try (GifSequenceWriter writer = new GifSequenceWriter(new File(args[1]), 10))
+            {
+                BufferedImage opaque = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+                writer.write(opaque);
+                writer.write(transparentBlueFrame());
+            }
+        }
     }
 
     private static String attr(org.w3c.dom.Node node, String name)

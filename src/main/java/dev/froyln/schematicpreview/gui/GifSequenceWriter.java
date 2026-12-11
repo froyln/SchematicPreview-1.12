@@ -72,7 +72,6 @@ public final class GifSequenceWriter implements Closeable
         int width = image.getWidth();
         int height = image.getHeight();
         int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
-        boolean hasTransparency = false;
 
         for (int i = 0; i < pixels.length; i++)
         {
@@ -83,7 +82,6 @@ public final class GifSequenceWriter implements Closeable
             else
             {
                 pixels[i] = 0x00000000;
-                hasTransparency = true;
             }
         }
 
@@ -131,7 +129,8 @@ public final class GifSequenceWriter implements Closeable
         // Restore-to-background clears the previous frame's pixels between rotation frames.
         setAttribute(control, "disposalMethod", "restoreToBackgroundColor");
         setAttribute(control, "userInputFlag", "FALSE");
-        setAttribute(control, "transparentColorFlag", hasTransparency ? "TRUE" : "FALSE");
+        // Decoders use the first frame's transparency when clearing to the background.
+        setAttribute(control, "transparentColorFlag", "TRUE");
         setAttribute(control, "delayTime", Integer.toString(delayCentiseconds));
         setAttribute(control, "transparentColorIndex", "0");
 
