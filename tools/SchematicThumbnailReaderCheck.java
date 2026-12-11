@@ -69,6 +69,11 @@ public class SchematicThumbnailReaderCheck
             out.writeInt(2);
             out.writeLong(1L);
             out.writeLong(2L);
+            out.writeByte(9);
+            out.writeUTF("PrimitiveList");
+            out.writeByte(5);
+            out.writeInt(16384);
+            for (int i = 0; i < 16384; ++i) out.writeFloat(i);
             out.writeByte(0);
 
             out.writeByte(10);

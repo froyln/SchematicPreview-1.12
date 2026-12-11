@@ -92,6 +92,12 @@ final class SchematicThumbnailReader
                 int childType = in.readUnsignedByte();
                 int count = in.readInt();
                 if (count < 0 || count > MAX_NBT_BYTES) throw new IOException("Invalid NBT list size");
+                if (childType >= 1 && childType <= 6)
+                {
+                    int bytes = childType <= 4 ? 1 << (childType - 1) : (childType == 5 ? 4 : 8);
+                    skipBytes(in, (long) count * bytes);
+                    break;
+                }
                 for (int i = 0; i < count; ++i) skipPayload(in, childType, depth + 1);
                 break;
             }
