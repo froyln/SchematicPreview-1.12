@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.FileAlreadyExistsException;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -52,7 +53,7 @@ public final class GifExportJob
             {
                 reserved = dir.resolve(candidate.getFileName().toString() + ".tmp");
 
-                if (Files.exists(candidate) == false)
+                if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS) == false)
                 {
                     try
                     {
