@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
 import java.util.zip.GZIPInputStream;
 
 /** Reads Litematica's embedded image while skipping block data without allocating it. */
@@ -21,9 +22,14 @@ final class SchematicThumbnailReader
 
     static BufferedImage read(Path path)
     {
+        return read(path, () -> false);
+    }
+
+    static BufferedImage read(Path path, BooleanSupplier cancelled)
+    {
         try (InputStream file = Files.newInputStream(path);
              DataInputStream in = new DataInputStream(new BufferedInputStream(new LimitedInputStream(
-                     new GZIPInputStream(file), MAX_NBT_BYTES))))
+                     new GZIPInputStream(file), MAX_NBT_BYTES, cancelled))))
         {
             if (in.readUnsignedByte() != 10) return null;
             in.readUTF();
@@ -128,17 +134,20 @@ final class SchematicThumbnailReader
     private static final class LimitedInputStream extends FilterInputStream
     {
         private final long limit;
+        private final BooleanSupplier cancelled;
         private long count;
 
-        LimitedInputStream(InputStream in, long limit)
+        LimitedInputStream(InputStream in, long limit, BooleanSupplier cancelled)
         {
             super(in);
             this.limit = limit;
+            this.cancelled = cancelled;
         }
 
         @Override
         public int read() throws IOException
         {
+            if (this.cancelled.getAsBoolean()) throw new IOException("Thumbnail read cancelled");
             int value = super.read();
             if (value >= 0 && ++this.count > this.limit) throw new IOException("NBT size limit");
             return value;
@@ -147,6 +156,7 @@ final class SchematicThumbnailReader
         @Override
         public int read(byte[] bytes, int offset, int length) throws IOException
         {
+            if (this.cancelled.getAsBoolean()) throw new IOException("Thumbnail read cancelled");
             int read = super.read(bytes, offset, length);
             if (read > 0 && (this.count += read) > this.limit) throw new IOException("NBT size limit");
             return read;

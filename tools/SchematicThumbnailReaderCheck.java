@@ -34,6 +34,10 @@ public class SchematicThumbnailReaderCheck
             assert image != null;
             assert image.getWidth() == 140 && image.getHeight() == 140;
 
+            java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+            assert SchematicThumbnailReader.read(file, () -> reads.incrementAndGet() >= 2) == null;
+            assert reads.get() == 2;
+
             writeFixture(file, false, 0);
             assert SchematicThumbnailReader.read(file) == null;
 

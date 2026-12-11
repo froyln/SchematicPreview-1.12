@@ -200,7 +200,7 @@ public final class SchematicThumbnailCache
                 {
                     try
                     {
-                        this.imageFuture.complete(SchematicThumbnailReader.read(path));
+                        this.imageFuture.complete(SchematicThumbnailReader.read(path, this.imageFuture::isCancelled));
                     }
                     catch (RuntimeException e)
                     {
