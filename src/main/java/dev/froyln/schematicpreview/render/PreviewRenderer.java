@@ -225,6 +225,24 @@ public class PreviewRenderer
                       double targetX, double targetY, double targetZ, boolean renderTileEntities, boolean transparentBackground,
                       double cropCenterX, double cropCenterY, double cropHeight, float brightness, boolean gammaOverride)
     {
+        boolean clipped = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        if (clipped) GL11.glDisable(GL11.GL_SCISSOR_TEST);
+
+        try
+        {
+            this.drawScene(width, height, fov, yRot, xRot, distance, targetX, targetY, targetZ,
+                    renderTileEntities, transparentBackground, cropCenterX, cropCenterY, cropHeight, brightness, gammaOverride);
+        }
+        finally
+        {
+            if (clipped) GL11.glEnable(GL11.GL_SCISSOR_TEST);
+        }
+    }
+
+    private void drawScene(int width, int height, double fov, float yRot, float xRot, double distance,
+                           double targetX, double targetY, double targetZ, boolean renderTileEntities, boolean transparentBackground,
+                           double cropCenterX, double cropCenterY, double cropHeight, float brightness, boolean gammaOverride)
+    {
         Vec3i size = this.access.getBoxSize();
         double diagonal = Math.sqrt(size.getX() * (double) size.getX() + size.getY() * (double) size.getY() + size.getZ() * (double) size.getZ());
         java.nio.FloatBuffer oldLightmapCoords = org.lwjgl.BufferUtils.createFloatBuffer(16);
