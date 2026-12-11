@@ -110,8 +110,10 @@ public final class SchematicThumbnailSaver
 
             return true;
         }
-        catch (IOException e)
+        catch (IOException | RuntimeException e)
         {
+            org.apache.logging.log4j.LogManager.getLogger("SchematicPreview")
+                    .warn("Could not update schematic thumbnail {}", file, e);
             MessageDispatcher.error().translate("schematicpreview.message.thumbnail_save_failed");
             return false;
         }
