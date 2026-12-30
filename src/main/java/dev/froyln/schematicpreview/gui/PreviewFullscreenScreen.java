@@ -337,9 +337,9 @@ public class PreviewFullscreenScreen extends BaseScreen
                 });
         this.thumbnailButton.translateAndAddHoverString("schematicpreview.hover.save_thumbnail");
         this.addWidget(this.thumbnailButton);
-        this.cameraHeader = this.createSectionHeader("camera", () -> this.cameraExpanded = !this.cameraExpanded);
-        this.lightingHeader = this.createSectionHeader("lighting", () -> this.lightingExpanded = !this.lightingExpanded);
-        this.exportHeader = this.createSectionHeader("export", () -> this.exportExpanded = !this.exportExpanded);
+        this.cameraHeader = this.createSectionHeader("camera", () -> this.cameraExpanded, () -> this.cameraExpanded = !this.cameraExpanded);
+        this.lightingHeader = this.createSectionHeader("lighting", () -> this.lightingExpanded, () -> this.lightingExpanded = !this.lightingExpanded);
+        this.exportHeader = this.createSectionHeader("export", () -> this.exportExpanded, () -> this.exportExpanded = !this.exportExpanded);
         this.addWidget(this.cameraHeader);
         this.addWidget(this.lightingHeader);
         this.addWidget(this.exportHeader);
@@ -808,7 +808,6 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private int layoutSectionHeader(GenericButton header, String name, boolean expanded, int x, int y, int width)
     {
-        header.setDisplayString(StringUtils.translate("schematicpreview.panel." + name) + (expanded ? "  -" : "  +"));
         this.placePanelWidget(header, x, y, width, BUTTON_SIZE);
         return y + ROW_H;
     }
@@ -1015,8 +1014,7 @@ public class PreviewFullscreenScreen extends BaseScreen
     private GenericButton createViewButton(String name, float yRot, float xRot, int presetIndex)
     {
         String key = "schematicpreview.button.view." + name;
-        GenericButton button = GenericButton.create(BUTTON_SIZE, () ->
-                (this.selectedPreset == presetIndex ? "* " : "") + StringUtils.translate(key),
+        GenericButton button = GenericButton.create(BUTTON_SIZE, () -> StringUtils.translate(key),
                 () -> {
                     if (this.widget != null)
                     {
@@ -1046,8 +1044,7 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private GenericButton createFramingButton(int mode, String name)
     {
-        GenericButton button = GenericButton.create(BUTTON_SIZE, () ->
-                (this.captureMode == mode ? "* " : "") + StringUtils.translate("schematicpreview.button.gif." + name),
+        GenericButton button = GenericButton.create(BUTTON_SIZE, () -> StringUtils.translate("schematicpreview.button.gif." + name),
                 () -> {
                     this.captureMode = mode;
                     this.updateCropAspect();
@@ -1056,9 +1053,10 @@ public class PreviewFullscreenScreen extends BaseScreen
         return button;
     }
 
-    private GenericButton createSectionHeader(String name, Runnable action)
+    private GenericButton createSectionHeader(String name, java.util.function.BooleanSupplier expanded, Runnable action)
     {
-        GenericButton header = GenericButton.create(BUTTON_SIZE, () -> StringUtils.translate("schematicpreview.panel." + name),
+        GenericButton header = GenericButton.create(BUTTON_SIZE,
+                () -> StringUtils.translate("schematicpreview.panel." + name) + (expanded.getAsBoolean() ? "  -" : "  +"),
                 () -> action.run());
         header.setAutomaticWidth(false);
         header.setRenderButtonBackgroundTexture(false);

@@ -255,7 +255,8 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
             {
                 int textY = y + this.getHeight() - TILE_TEXT_STRIP_HEIGHT + 2;
                 int textX = x + Math.max(0, (this.getWidth() - this.clampedTileName.renderWidth) / 2);
-                this.renderTextLine(textX, textY, z + 0.5f, this.getTextSettings().getTextColor(), this.clampedTileName, ctx);
+                boolean shadow = this.getTextSettings().getTextShadowEnabled();
+                this.renderTextLine(textX, textY, z + 0.5f, this.getTextSettings().getTextColor(), shadow, this.clampedTileName, ctx);
             }
 
             return;
