@@ -59,27 +59,41 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
         }
 
         InteractableWidget last = this.subWidgets.get(this.subWidgets.size() - 1);
-        boolean replaceThumbnail = last instanceof IconWidget && this.subWidgets.size() > 1 &&
-                Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() &&
+        boolean wantsLivePreview = Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() &&
                 net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled();
-        InteractableWidget anchor = replaceThumbnail ? this.subWidgets.get(this.subWidgets.size() - 2) : last;
+        boolean hasThumbnail = last instanceof IconWidget && this.subWidgets.size() > 1;
+        InteractableWidget anchor = wantsLivePreview && hasThumbnail ? this.subWidgets.get(this.subWidgets.size() - 2) : last;
         int x = this.getX() + 4;
         int y = anchor.getBottom() + 4;
         int width = this.getWidth() - 8;
         int height = this.getBottom() - y - 4;
 
-        if (width <= 0 || height <= 0)
+        PreviewCache.useLoadedSchematic(file, this.currentInfo.schematic);
+
+        if (wantsLivePreview && width >= 24 && height >= 24)
+        {
+            if (hasThumbnail)
+            {
+                this.removeWidget(last);
+            }
+
+            this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file, true, false);
+        }
+        else if (width >= 16 && height >= 16)
+        {
+            this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file, true, true);
+        }
+        else if (this.getWidth() >= 20 && this.getHeight() >= 20)
+        {
+            // Only fall back to the panel's top-right corner when there is no room below the
+            // metadata / 2D thumbnail (e.g. a very short window).
+            this.schematicpreview_previewWidget = new PreviewWidget(this.getRight() - 18, this.getY() + 2, 16, 16, file, true, true);
+        }
+        else
         {
             return;
         }
 
-        if (replaceThumbnail)
-        {
-            this.removeWidget(last);
-        }
-
-        PreviewCache.useLoadedSchematic(file, this.currentInfo.schematic);
-        this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file, true);
         this.addWidget(this.schematicpreview_previewWidget);
     }
 

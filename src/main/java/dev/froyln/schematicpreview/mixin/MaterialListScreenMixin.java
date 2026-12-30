@@ -17,6 +17,7 @@ import fi.dy.masa.litematica.materials.MaterialListPlacement;
 import fi.dy.masa.litematica.materials.MaterialListSchematic;
 import fi.dy.masa.litematica.schematic.ISchematic;
 import fi.dy.masa.malilib.gui.BaseScreen;
+import fi.dy.masa.malilib.gui.widget.IntegerEditWidget;
 import fi.dy.masa.malilib.gui.widget.button.GenericButton;
 import fi.dy.masa.malilib.gui.widget.list.DataListWidget;
 
@@ -35,6 +36,8 @@ public abstract class MaterialListScreenMixin extends BaseScreen
 {
     @Shadow(remap = false) protected MaterialListBase materialList;
     @Shadow(remap = false) protected GenericButton exportButton;
+    @Shadow(remap = false) protected GenericButton hudButton;
+    @Shadow(remap = false) protected IntegerEditWidget multiplierEditor;
 
     @Unique private GenericButton schematicpreview_saveButton;
     @Unique private GenericButton schematicpreview_saveAsButton;
@@ -82,8 +85,21 @@ public abstract class MaterialListScreenMixin extends BaseScreen
             return;
         }
 
-        this.schematicpreview_saveButton.setPosition(this.exportButton.getRight() + 2, this.exportButton.getY());
-        this.schematicpreview_saveAsButton.setPosition(this.schematicpreview_saveButton.getRight() + 2, this.exportButton.getY());
+        int row2X = this.exportButton.getRight() + 2;
+        int neededWidth = this.schematicpreview_saveButton.getWidth() + 2 + this.schematicpreview_saveAsButton.getWidth() + 2;
+
+        if (this.multiplierEditor != null && row2X + neededWidth > this.multiplierEditor.getX() && this.hudButton != null)
+        {
+            // Avoid colliding with the right-aligned multiplier widget on narrow screens.
+            int row1Y = this.hudButton.getY();
+            this.schematicpreview_saveButton.setPosition(this.hudButton.getRight() + 2, row1Y);
+            this.schematicpreview_saveAsButton.setPosition(this.schematicpreview_saveButton.getRight() + 2, row1Y);
+        }
+        else
+        {
+            this.schematicpreview_saveButton.setPosition(row2X, this.exportButton.getY());
+            this.schematicpreview_saveAsButton.setPosition(this.schematicpreview_saveButton.getRight() + 2, this.exportButton.getY());
+        }
     }
 
     /**

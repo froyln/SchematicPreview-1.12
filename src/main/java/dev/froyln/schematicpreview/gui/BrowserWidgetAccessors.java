@@ -2,8 +2,10 @@ package dev.froyln.schematicpreview.gui;
 
 import java.nio.file.Path;
 import java.util.function.Predicate;
+import javax.annotation.Nullable;
 
 import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget;
+import fi.dy.masa.malilib.gui.widget.list.header.DataListHeaderWidget;
 import fi.dy.masa.malilib.gui.widget.list.header.DirectoryNavigationWidget;
 
 import dev.froyln.schematicpreview.mixin.BaseFileBrowserWidgetAccessor;
@@ -23,6 +25,17 @@ public final class BrowserWidgetAccessors
     public static void setAreEntriesFixedHeight(BaseFileBrowserWidget listWidget, boolean value)
     {
         ((BaseListWidgetAccessor) listWidget).schematicpreview$setAreEntriesFixedHeight(value);
+    }
+
+    @Nullable
+    public static DataListHeaderWidget<?> getHeaderWidget(BaseFileBrowserWidget listWidget)
+    {
+        return ((BaseListWidgetAccessor) listWidget).schematicpreview$getHeaderWidget();
+    }
+
+    public static void setHeaderWidget(BaseFileBrowserWidget listWidget, @Nullable DataListHeaderWidget<?> headerWidget)
+    {
+        ((BaseListWidgetAccessor) listWidget).schematicpreview$setHeaderWidget(headerWidget);
     }
 
     public static DirectoryNavigationWidget getNavigationWidget(BaseFileBrowserWidget listWidget)

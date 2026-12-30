@@ -13,22 +13,26 @@ import javax.annotation.Nullable;
 
 import net.minecraft.util.math.MathHelper;
 
+import fi.dy.masa.malilib.config.value.HorizontalAlignment;
 import fi.dy.masa.malilib.gui.BaseScreen;
 import fi.dy.masa.malilib.gui.util.ScreenContext;
 import fi.dy.masa.malilib.gui.widget.InteractableWidget;
 import fi.dy.masa.malilib.gui.widget.LabelWidget;
 import fi.dy.masa.malilib.gui.widget.DoubleTextFieldWidget;
 import fi.dy.masa.malilib.gui.widget.IntegerTextFieldWidget;
+import fi.dy.masa.malilib.gui.widget.ScrollBarWidget;
 import fi.dy.masa.malilib.gui.widget.SliderWidget;
 import fi.dy.masa.malilib.gui.widget.BaseTextFieldWidget;
 import fi.dy.masa.malilib.gui.widget.button.GenericButton;
 import fi.dy.masa.malilib.gui.widget.button.ButtonActionListener;
 import fi.dy.masa.malilib.gui.callback.SliderCallback;
 import fi.dy.masa.malilib.render.text.StyledTextLine;
+import fi.dy.masa.malilib.render.text.StyledTextUtils;
 import fi.dy.masa.malilib.input.Keys;
 import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
 import fi.dy.masa.malilib.render.ShapeRenderUtils;
 import fi.dy.masa.malilib.util.StringUtils;
+import fi.dy.masa.malilib.util.data.LeftRight;
 import fi.dy.masa.litematica.schematic.ISchematic;
 
 
@@ -49,7 +53,12 @@ public class PreviewFullscreenScreen extends BaseScreen
     private static final int PANEL_WIDTH = 280;
     private static final int PANEL_BACKGROUND = 0xFF161616;
     private static final int PANEL_BORDER = 0xFF6A6A6A;
+    private static final int PANEL_DIVIDER = 0xFF3A3A3A;
     private static final int HEADER_COLOR = 0xFF70A8FF;
+    private static final int SCROLLBAR_WIDTH = 6;
+    private static final int LABEL_HEIGHT = 10;
+    private static final int TOGGLE_WIDTH = 48;
+    private static final int COLLAPSED_GIF_WIDTH = 56;
 
     private final Path path;
     private PreviewWidget widget;
@@ -57,11 +66,13 @@ public class PreviewFullscreenScreen extends BaseScreen
     private GenericButton copyButton;
     private GenericButton gifButton;
     private GenericButton toggleButton;
+    private ScrollBarWidget panelScrollBar;
     private InteractableWidget keyboardFocus;
+    private boolean keyboardFocusVisible;
     private final Map<BaseTextFieldWidget, String> fieldStartValues = new HashMap<>();
     @Nullable private double[] fieldStartCrop;
     private final Map<InteractableWidget, Integer> panelWidgetY = new java.util.IdentityHashMap<>();
-    private GenericButton titleButton;
+    private LabelWidget titleLabel;
     private LabelWidget interactionHint;
     private GenericButton[] viewButtons;
     private GenericButton[] framingButtons;
@@ -128,6 +139,7 @@ public class PreviewFullscreenScreen extends BaseScreen
     {
         super.reAddActiveWidgets();
         this.keyboardFocus = null;
+        this.keyboardFocusVisible = false;
         this.fieldStartValues.clear();
         this.fieldStartCrop = null;
 
@@ -149,6 +161,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         this.widget.setCaptureFraming(this.captureMode, (double) this.captureWidth / this.captureHeight);
 
         this.saveButton = this.addWidget(GenericButton.create(BUTTON_SIZE, BUTTON_SIZE, SchematicPreviewIcons.SAVE));
+        this.saveButton.setAutomaticWidth(false);
         this.saveButton.setRenderButtonBackgroundTexture(true);
         this.saveButton.translateAndAddHoverString("schematicpreview.button.save_screenshot");
         this.saveButton.setActionListener((mouseButton, w) -> {
@@ -157,6 +170,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         });
 
         this.copyButton = this.addWidget(GenericButton.create(BUTTON_SIZE, BUTTON_SIZE, SchematicPreviewIcons.COPY));
+        this.copyButton.setAutomaticWidth(false);
         this.copyButton.setRenderButtonBackgroundTexture(true);
         this.copyButton.translateAndAddHoverString("schematicpreview.button.copy_screenshot");
         this.copyButton.setActionListener((mouseButton, w) -> {
@@ -165,6 +179,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         });
 
         this.gifButton = this.addWidget(this.createGifButton());
+        this.gifButton.setAutomaticWidth(false);
         this.gifButton.setHoverStringProvider("ready", () -> this.isGifExportEnabled()
                 ? Collections.emptyList()
                 : Collections.singletonList(StringUtils.translate("schematicpreview.message.preview_not_ready")));
@@ -172,8 +187,9 @@ public class PreviewFullscreenScreen extends BaseScreen
                 this.widget != null && this.widget.getGifExport() != null && this.widget.getGifExport().isFinished() == false
                         ? "schematicpreview.hover.gif.cancel" : "schematicpreview.hover.gif.export")));
 
-        this.toggleButton = this.addWidget(GenericButton.create(48, BUTTON_SIZE,
+        this.toggleButton = this.addWidget(GenericButton.create(TOGGLE_WIDTH, BUTTON_SIZE,
                 "schematicpreview.button.panel.hide"));
+        this.toggleButton.setAutomaticWidth(false);
         this.toggleButton.setDisplayStringSupplier(() -> StringUtils.translate(this.panelExpanded
                 ? "schematicpreview.button.panel.hide" : "schematicpreview.button.panel.show"));
         this.toggleButton.setActionListener((mouseButton, button) -> {
@@ -185,11 +201,21 @@ public class PreviewFullscreenScreen extends BaseScreen
                         ? "schematicpreview.hover.panel.hide" : "schematicpreview.hover.panel.show"),
                 StringUtils.translate("schematicpreview.hover.keyboard_navigation")));
 
-        this.titleButton = this.addWidget(GenericButton.create(BUTTON_SIZE,
-                () -> this.getSchematicName(), (mouseButton, button) -> false));
-        this.titleButton.setIsRightAligned(true);
-        this.titleButton.setHoverStringProvider("schematic", () -> Collections.singletonList(this.path.getFileName().toString()));
+        this.titleLabel = this.addWidget(new LabelWidget(100, LABEL_HEIGHT, 0xFFFFFFFF));
+        this.titleLabel.setAutomaticWidth(false);
+        this.titleLabel.setAutomaticHeight(false);
+        this.titleLabel.setHoverStringProvider("schematic", () -> Collections.singletonList(this.path.getFileName().toString()));
         this.interactionHint = this.addWidget(new LabelWidget(0xFFB0B0B0, "schematicpreview.label.interaction_hint"));
+        this.interactionHint.setAutomaticWidth(false);
+        this.interactionHint.setAutomaticHeight(false);
+
+        this.panelScrollBar = this.addWidget(new ScrollBarWidget(SCROLLBAR_WIDTH, 100));
+        this.panelScrollBar.setArrowTextures(null, null);
+        this.panelScrollBar.setBackgroundColor(0xFF262626);
+        this.panelScrollBar.setScrollBarColor(0xFF808080);
+        this.panelScrollBar.setValueChangeListener(() -> {
+            this.panelScroll = this.panelScrollBar.getValue();
+        });
 
         this.viewButtons = new GenericButton[] {
             this.createViewButton("front", 0f, 0f, 0),
@@ -253,20 +279,24 @@ public class PreviewFullscreenScreen extends BaseScreen
         this.addWidget(this.gammaButton);
         this.addWidget(this.resetLightingButton);
 
-        this.speedLabel = this.addWidget(new LabelWidget(0xFFE0E0E0, "schematicpreview.label.rotation.speed"));
-        this.brightnessLabel = this.addWidget(new LabelWidget(0xFFE0E0E0, "schematicpreview.label.lighting.brightness"));
-        this.outputLabel = this.addWidget(new LabelWidget(0xFFE0E0E0, "schematicpreview.label.output_size"));
-        this.cropLabel = this.addWidget(new LabelWidget(0xFFE0E0E0, "schematicpreview.label.crop_size"));
-        this.fpsLabel = this.addWidget(new LabelWidget(0xFFE0E0E0, "schematicpreview.label.fps"));
-        this.durationLabel = this.addWidget(new LabelWidget(0xFFE0E0E0, "schematicpreview.label.duration"));
-        this.speedUnit = this.addWidget(new LabelWidget(0xFFE0E0E0, "°/s"));
-        this.brightnessUnit = this.addWidget(new LabelWidget(0xFFE0E0E0, "/15"));
-        this.outputUnit = this.addWidget(new LabelWidget(0xFFE0E0E0, "px"));
-        this.cropUnit = this.addWidget(new LabelWidget(0xFFE0E0E0, "px"));
-        this.durationUnit = this.addWidget(new LabelWidget(0xFFE0E0E0, "s"));
-        this.outputTimes = this.addWidget(new LabelWidget(0xFFE0E0E0, "×"));
-        this.cropTimes = this.addWidget(new LabelWidget(0xFFE0E0E0, "×"));
-        this.statusLabel = this.addWidget(new LabelWidget(260, BUTTON_SIZE, HEADER_COLOR));
+        this.speedLabel = this.addLabelWidget("schematicpreview.label.rotation.speed");
+        this.brightnessLabel = this.addLabelWidget("schematicpreview.label.lighting.brightness");
+        this.outputLabel = this.addLabelWidget("schematicpreview.label.output_size");
+        this.cropLabel = this.addLabelWidget("schematicpreview.label.crop_size");
+        this.fpsLabel = this.addLabelWidget("schematicpreview.label.fps");
+        this.durationLabel = this.addLabelWidget("schematicpreview.label.duration");
+        this.speedUnit = this.addLabelWidget("°/s");
+        this.brightnessUnit = this.addLabelWidget("/15");
+        this.outputUnit = this.addLabelWidget("px");
+        this.cropUnit = this.addLabelWidget("px");
+        this.durationUnit = this.addLabelWidget("s");
+        this.outputTimes = this.addLabelWidget("×");
+        this.outputTimes.setHorizontalAlignment(HorizontalAlignment.CENTER);
+        this.cropTimes = this.addLabelWidget("×");
+        this.cropTimes.setHorizontalAlignment(HorizontalAlignment.CENTER);
+        this.statusLabel = this.addWidget(new LabelWidget(260, LABEL_HEIGHT, HEADER_COLOR));
+        this.statusLabel.setAutomaticWidth(false);
+        this.statusLabel.setAutomaticHeight(false);
         this.speedSlider = this.addWidget(new ValueSlider(this.getPanelWidth() - 126, BUTTON_SIZE, 0, 180,
                 () -> this.widget != null ? this.widget.getRotationSpeed() : 30.0,
                 value -> { if (this.widget != null) this.widget.setRotationSpeed(value); }));
@@ -388,10 +418,21 @@ public class PreviewFullscreenScreen extends BaseScreen
             int top = this.getY();
             int height = this.getScreenHeight();
             int panelX = this.getRight() - panelWidth;
+            int headerDividerY = this.getContentTop() - 4;
+            int footerDividerY = this.getPanelFooterTop();
 
             ShapeRenderUtils.renderRectangle(panelX, top, this.z, panelWidth, height, PANEL_BACKGROUND);
             ShapeRenderUtils.renderRectangle(panelX, top, this.z + 0.1f, 1, height, PANEL_BORDER);
+            ShapeRenderUtils.renderRectangle(panelX + 1, headerDividerY, this.z + 0.1f, panelWidth - 1, 1, PANEL_DIVIDER);
+            ShapeRenderUtils.renderRectangle(panelX + 1, footerDividerY, this.z + 0.1f, panelWidth - 1, 1, PANEL_DIVIDER);
         }
+    }
+
+    @Override
+    protected void renderCustomContents(ScreenContext ctx)
+    {
+        super.renderCustomContents(ctx);
+        this.renderKeyboardFocus();
     }
 
     /**
@@ -412,36 +453,85 @@ public class PreviewFullscreenScreen extends BaseScreen
         for (InteractableWidget widget : new InteractableWidget[] { this.rotationButton, this.directionButton,
                 this.speedSlider, this.speedField, this.brightnessSlider, this.brightnessField, this.gammaButton,
                 this.resetLightingButton, this.widthField, this.heightField, this.fpsField, this.durationField,
-                this.cropWidthField, this.cropHeightField, this.resetCropButton, this.thumbnailButton, this.saveButton,
+                this.cropWidthField, this.cropHeightField, this.thumbnailButton, this.saveButton,
                 this.copyButton }) widget.setEnabled(settingsLocked == false);
+        this.resetCropButton.setEnabled(settingsLocked == false && this.widget != null && this.widget.hasCropSelection());
         for (GenericButton button : this.viewButtons) button.setEnabled(settingsLocked == false);
         for (GenericButton button : this.framingButtons) button.setEnabled(settingsLocked == false);
         this.thumbnailButton.setEnabled(settingsLocked == false && SchematicThumbnailSaver.isSupported(
                 this.path, this.widget != null ? this.widget.getSchematic() : null));
 
+        this.updateSelectionHighlights();
         this.syncNumberFields();
-        int panelX = this.getRight() - this.getPanelWidth();
-        int headerY = this.getY() + 2;
-        this.gifButton.updateWidgetState();
+
+        int panelWidth = this.getPanelWidth();
+        int panelX = this.getRight() - panelWidth;
+        int headerY = this.getY() + 4;
+        int labelYOffset = (BUTTON_SIZE - 8) / 2;
+
+        if (this.closeButton != null)
+        {
+            this.closeButton.setPosition(this.getRight() - this.closeButton.getWidth() - 6,
+                    headerY + (BUTTON_SIZE - this.closeButton.getHeight()) / 2);
+        }
+
+        int toggleRight = this.closeButton != null ? this.closeButton.getX() - 6 : this.getRight() - 6;
         this.toggleButton.updateWidgetState();
-        int gifButtonWidth = this.panelExpanded ? this.getPanelWidth() - 24 : 56;
-        this.toggleButton.setPositionAndSize(this.panelExpanded ? panelX + this.getPanelWidth() - 60
-                : this.getRight() - 68, headerY, 48, BUTTON_SIZE);
-        this.gifButton.setPositionAndSize(this.panelExpanded ? panelX + 12
-                : this.getX() + (this.getScreenWidth() - gifButtonWidth) / 2,
-                this.getY() + this.getScreenHeight() - BUTTON_SIZE - 6,
-                gifButtonWidth, BUTTON_SIZE);
-        this.interactionHint.setPositionAndSize(this.getX() + (this.panelExpanded ? 4 : BUTTON_SIZE * 2 + 10),
-                headerY + 5, Math.max(0, panelX - this.getX() - 16), BUTTON_SIZE - 4);
+        this.toggleButton.setPositionAndSize(toggleRight - TOGGLE_WIDTH, headerY, TOGGLE_WIDTH, BUTTON_SIZE);
+        this.gifButton.updateWidgetState();
 
         if (this.panelExpanded)
         {
             this.parkPanelContentWidgets();
-            this.titleButton.setPositionAndSize(panelX + 12, headerY, this.getPanelWidth() - 52, BUTTON_SIZE);
+            int titleX = panelX + 12;
+            int titleWidth = Math.max(16, this.toggleButton.getX() - titleX - 6);
+            StyledTextLine clampedTitle = StyledTextUtils.clampStyledTextToMaxWidth(
+                    StyledTextLine.raw(this.path.getFileName().toString()), titleWidth, LeftRight.RIGHT, "...");
+            this.titleLabel.setLabelStyledTextLines(clampedTitle);
+            this.titleLabel.setPositionAndSize(titleX, headerY + labelYOffset, titleWidth, LABEL_HEIGHT);
+
+            int hintWidth = Math.max(0, panelX - (this.getX() + 6) - 6);
+            if (hintWidth >= 24)
+            {
+                this.interactionHint.setPositionAndSize(this.getX() + 6, headerY + labelYOffset, hintWidth, LABEL_HEIGHT);
+            }
+            else
+            {
+                this.parkWidget(this.interactionHint);
+            }
+
+            this.configureExpandedActionButton(this.saveButton, "schematicpreview.button.save_png");
+            this.configureExpandedActionButton(this.copyButton, "schematicpreview.button.copy_image");
+
             int contentTop = this.getContentTop();
-            int footerTop = this.getY() + this.getScreenHeight() - BUTTON_SIZE - 10;
+            int viewHeight = this.getPanelViewHeight();
+            int baseInnerWidth = panelWidth - 24;
+            int contentHeight = this.computePanelContentHeight(baseInnerWidth);
+            boolean needsScrollBar = contentHeight > viewHeight;
+            int innerWidth = needsScrollBar ? Math.max(1, panelWidth - 24 - SCROLLBAR_WIDTH - 4) : baseInnerWidth;
+
+            if (needsScrollBar)
+            {
+                contentHeight = this.computePanelContentHeight(innerWidth);
+            }
+
+            this.panelContentHeight = contentHeight;
+            int maxScroll = this.getMaxPanelScroll();
+            this.panelScroll = MathHelper.clamp(this.panelScroll, 0, maxScroll);
+
+            if (maxScroll > 0)
+            {
+                this.panelScrollBar.setPositionAndSize(panelX + panelWidth - SCROLLBAR_WIDTH - 3, contentTop, SCROLLBAR_WIDTH, viewHeight);
+                this.panelScrollBar.setMaxValueNoNotify(maxScroll);
+                this.panelScrollBar.setTotalHeight(Math.max(viewHeight, this.panelContentHeight));
+                this.panelScrollBar.setValueNoNotify(this.panelScroll);
+            }
+            else
+            {
+                this.parkWidget(this.panelScrollBar);
+            }
+
             int innerX = panelX + 12;
-            int innerWidth = this.getPanelWidth() - 24;
             int y = contentTop - this.panelScroll;
             y = this.layoutSectionHeader(this.cameraHeader, "camera", this.cameraExpanded, innerX, y, innerWidth);
 
@@ -460,26 +550,26 @@ public class PreviewFullscreenScreen extends BaseScreen
                 y += ROW_H;
                 if (innerWidth < 200)
                 {
-                    this.placePanelWidget(this.speedLabel, innerX, y, innerWidth, BUTTON_SIZE);
+                    this.placePanelLabel(this.speedLabel, innerX, y, innerWidth);
                     y += ROW_H;
-                    int fieldWidth = Math.min(38, Math.max(30, innerWidth / 4));
+                    int fieldWidth = Math.min(42, Math.max(32, innerWidth / 4));
                     int unitWidth = 20;
-                    int sliderWidth = Math.max(18, innerWidth - fieldWidth - unitWidth - 8);
+                    int sliderWidth = Math.max(18, innerWidth - fieldWidth - unitWidth - 6);
                     this.placePanelWidget(this.speedSlider, innerX, y, sliderWidth, BUTTON_SIZE);
                     this.placePanelWidget(this.speedField, innerX + sliderWidth + 4, y, fieldWidth, BUTTON_SIZE);
-                    this.placePanelWidget(this.speedUnit, innerX + sliderWidth + fieldWidth + 6, y, unitWidth, BUTTON_SIZE);
+                    this.placePanelLabel(this.speedUnit, innerX + sliderWidth + fieldWidth + 6, y, unitWidth);
                     y += ROW_H;
                 }
                 else
                 {
-                    int labelWidth = Math.min(52, Math.max(36, innerWidth / 5));
-                    int fieldWidth = Math.min(52, Math.max(36, innerWidth / 5));
+                    int labelWidth = Math.min(50, Math.max(36, innerWidth / 5));
+                    int fieldWidth = Math.min(48, Math.max(36, innerWidth / 5));
                     int unitWidth = 20;
-                    int sliderWidth = innerWidth - labelWidth - fieldWidth - unitWidth - 26;
-                    this.placePanelWidget(this.speedLabel, innerX, y, labelWidth, BUTTON_SIZE);
+                    int sliderWidth = Math.max(24, innerWidth - labelWidth - fieldWidth - unitWidth - 10);
+                    this.placePanelLabel(this.speedLabel, innerX, y, labelWidth);
                     this.placePanelWidget(this.speedSlider, innerX + labelWidth + 4, y, sliderWidth, BUTTON_SIZE);
                     this.placePanelWidget(this.speedField, innerX + labelWidth + sliderWidth + 8, y, fieldWidth, BUTTON_SIZE);
-                    this.placePanelWidget(this.speedUnit, innerX + labelWidth + sliderWidth + fieldWidth + 10, y, unitWidth, BUTTON_SIZE);
+                    this.placePanelLabel(this.speedUnit, innerX + labelWidth + sliderWidth + fieldWidth + 10, y, unitWidth);
                     y += ROW_H;
                 }
             }
@@ -489,26 +579,26 @@ public class PreviewFullscreenScreen extends BaseScreen
             {
                 if (innerWidth < 200)
                 {
-                    this.placePanelWidget(this.brightnessLabel, innerX, y, innerWidth, BUTTON_SIZE);
+                    this.placePanelLabel(this.brightnessLabel, innerX, y, innerWidth);
                     y += ROW_H;
                     int fieldWidth = Math.min(38, Math.max(30, innerWidth / 4));
-                    int unitWidth = 24;
-                    int sliderWidth = Math.max(18, innerWidth - fieldWidth - unitWidth - 8);
+                    int unitWidth = 20;
+                    int sliderWidth = Math.max(18, innerWidth - fieldWidth - unitWidth - 6);
                     this.placePanelWidget(this.brightnessSlider, innerX, y, sliderWidth, BUTTON_SIZE);
                     this.placePanelWidget(this.brightnessField, innerX + sliderWidth + 4, y, fieldWidth, BUTTON_SIZE);
-                    this.placePanelWidget(this.brightnessUnit, innerX + sliderWidth + fieldWidth + 6, y, unitWidth, BUTTON_SIZE);
+                    this.placePanelLabel(this.brightnessUnit, innerX + sliderWidth + fieldWidth + 6, y, unitWidth);
                     y += ROW_H;
                 }
                 else
                 {
-                    int labelWidth = Math.min(72, Math.max(42, innerWidth / 3));
-                    int fieldWidth = Math.min(42, Math.max(34, innerWidth / 6));
-                    int unitWidth = 24;
-                    int sliderWidth = innerWidth - labelWidth - fieldWidth - unitWidth - 26;
-                    this.placePanelWidget(this.brightnessLabel, innerX, y, labelWidth, BUTTON_SIZE);
+                    int labelWidth = Math.min(60, Math.max(46, innerWidth / 4));
+                    int fieldWidth = Math.min(40, Math.max(34, innerWidth / 6));
+                    int unitWidth = 20;
+                    int sliderWidth = Math.max(24, innerWidth - labelWidth - fieldWidth - unitWidth - 10);
+                    this.placePanelLabel(this.brightnessLabel, innerX, y, labelWidth);
                     this.placePanelWidget(this.brightnessSlider, innerX + labelWidth + 4, y, sliderWidth, BUTTON_SIZE);
                     this.placePanelWidget(this.brightnessField, innerX + labelWidth + sliderWidth + 8, y, fieldWidth, BUTTON_SIZE);
-                    this.placePanelWidget(this.brightnessUnit, innerX + labelWidth + sliderWidth + fieldWidth + 10, y, unitWidth, BUTTON_SIZE);
+                    this.placePanelLabel(this.brightnessUnit, innerX + labelWidth + sliderWidth + fieldWidth + 10, y, unitWidth);
                     y += ROW_H;
                 }
                 this.placePanelWidget(this.gammaButton, innerX, y, innerWidth, BUTTON_SIZE);
@@ -520,13 +610,14 @@ public class PreviewFullscreenScreen extends BaseScreen
             y = this.layoutSectionHeader(this.exportHeader, "export", this.exportExpanded, innerX, y, innerWidth);
             if (this.exportExpanded)
             {
-                int dimLabelWidth = innerWidth < 200 ? innerWidth : Math.min(52, Math.max(38, innerWidth / 4));
-                int dimFieldWidth = innerWidth < 200 ? Math.max(28, (innerWidth - 38) / 2) : Math.max(24, (innerWidth - dimLabelWidth - 36) / 2);
-                this.placePanelWidget(this.outputLabel, innerX, y, dimLabelWidth, BUTTON_SIZE);
+                int dimLabelWidth = innerWidth < 200 ? innerWidth : Math.min(48, Math.max(38, innerWidth / 5));
+                int dimStart = innerWidth < 200 ? 0 : dimLabelWidth + 4;
+                int dimRowWidth = innerWidth - dimStart;
+                int dimFieldWidth = Math.max(28, (dimRowWidth - 32) / 2);
+                this.placePanelLabel(this.outputLabel, innerX, y, dimLabelWidth);
                 if (innerWidth < 200) y += ROW_H;
-                this.placeRow(this.widthField, this.outputTimes, this.heightField, this.outputUnit,
-                        innerX + (innerWidth < 200 ? 0 : dimLabelWidth + 2), y,
-                        innerWidth - (innerWidth < 200 ? 0 : dimLabelWidth + 2), new int[] { dimFieldWidth, 10, dimFieldWidth, 16 });
+                this.placeDimensionRow(this.widthField, this.outputTimes, this.heightField, this.outputUnit,
+                        innerX + dimStart, y, dimRowWidth, dimFieldWidth);
                 y += ROW_H;
                 int segmentWidth = (innerWidth - 8) / 3;
                 for (int i = 0; i < this.framingButtons.length; i++)
@@ -536,30 +627,45 @@ public class PreviewFullscreenScreen extends BaseScreen
                     if (innerWidth < 200) y += ROW_H;
                 }
                 if (innerWidth >= 200) y += ROW_H;
-                this.placePanelWidget(this.cropLabel, innerX, y, dimLabelWidth, BUTTON_SIZE);
-                if (innerWidth < 200) y += ROW_H;
-                this.placeRow(this.cropWidthField, this.cropTimes, this.cropHeightField, this.cropUnit,
-                        innerX + (innerWidth < 200 ? 0 : dimLabelWidth + 2), y,
-                        innerWidth - (innerWidth < 200 ? 0 : dimLabelWidth + 2), new int[] { dimFieldWidth, 10, dimFieldWidth, 16 });
-                y += ROW_H;
-                this.placePanelWidget(this.resetCropButton, innerX, y, innerWidth, BUTTON_SIZE);
-                y += ROW_H;
+
+                if (this.captureMode == 2)
+                {
+                    this.placePanelLabel(this.cropLabel, innerX, y, dimLabelWidth);
+                    if (innerWidth < 200) y += ROW_H;
+                    this.placeDimensionRow(this.cropWidthField, this.cropTimes, this.cropHeightField, this.cropUnit,
+                            innerX + dimStart, y, dimRowWidth, dimFieldWidth);
+                    y += ROW_H;
+                    this.placePanelWidget(this.resetCropButton, innerX, y, innerWidth, BUTTON_SIZE);
+                    y += ROW_H;
+                }
+
                 if (innerWidth < 230)
                 {
-                    this.placePanelWidget(this.fpsLabel, innerX, y, 38, BUTTON_SIZE);
+                    this.placePanelLabel(this.fpsLabel, innerX, y, 36);
                     this.placePanelWidget(this.fpsField, innerX + 40, y, innerWidth - 40, BUTTON_SIZE);
                     y += ROW_H;
-                    this.placePanelWidget(this.durationLabel, innerX, y, 60, BUTTON_SIZE);
-                    this.placePanelWidget(this.durationField, innerX + 62, y, innerWidth - 84, BUTTON_SIZE);
-                    this.placePanelWidget(this.durationUnit, innerX + innerWidth - 20, y, 20, BUTTON_SIZE);
+                    this.placePanelLabel(this.durationLabel, innerX, y, 52);
+                    this.placePanelWidget(this.durationField, innerX + 56, y, innerWidth - 70, BUTTON_SIZE);
+                    this.placePanelLabel(this.durationUnit, innerX + innerWidth - 10, y, 10);
                 }
                 else
                 {
-                    this.placePanelWidget(this.fpsLabel, innerX, y, 34, BUTTON_SIZE);
-                    this.placePanelWidget(this.fpsField, innerX + 36, y, 46, BUTTON_SIZE);
-                    this.placePanelWidget(this.durationLabel, innerX + 88, y, 60, BUTTON_SIZE);
-                    this.placePanelWidget(this.durationField, innerX + 150, y, 52, BUTTON_SIZE);
-                    this.placePanelWidget(this.durationUnit, innerX + 204, y, 20, BUTTON_SIZE);
+                    int fpsLabelW = 26;
+                    int durLabelW = 48;
+                    int unitW = 10;
+                    int fieldSpace = innerWidth - fpsLabelW - durLabelW - unitW - 18;
+                    int fpsFieldW = Math.max(36, fieldSpace / 2);
+                    int durFieldW = Math.max(36, fieldSpace - fpsFieldW);
+                    int xCur = innerX;
+                    this.placePanelLabel(this.fpsLabel, xCur, y, fpsLabelW);
+                    xCur += fpsLabelW + 4;
+                    this.placePanelWidget(this.fpsField, xCur, y, fpsFieldW, BUTTON_SIZE);
+                    xCur += fpsFieldW + 8;
+                    this.placePanelLabel(this.durationLabel, xCur, y, durLabelW);
+                    xCur += durLabelW + 4;
+                    this.placePanelWidget(this.durationField, xCur, y, durFieldW, BUTTON_SIZE);
+                    xCur += durFieldW + 2;
+                    this.placePanelLabel(this.durationUnit, xCur, y, unitW);
                 }
                 y += ROW_H;
                 this.placeRow(this.saveButton, this.copyButton, innerX, y, innerWidth, BUTTON_SIZE);
@@ -568,27 +674,111 @@ public class PreviewFullscreenScreen extends BaseScreen
                 y += ROW_H;
             }
 
-            this.panelContentHeight = Math.max(0, y - (contentTop - this.panelScroll));
-            this.panelScroll = MathHelper.clamp(this.panelScroll, 0, this.getMaxPanelScroll());
+            int footerWidth = panelWidth - 24;
+            int gifY = this.getY() + this.getScreenHeight() - BUTTON_SIZE - 6;
             this.statusLabel.updateWidgetState();
-            this.statusLabel.setPositionAndSize(innerX, footerTop - BUTTON_SIZE - 4, innerWidth, BUTTON_SIZE);
+            this.statusLabel.setPositionAndSize(innerX, gifY - LABEL_HEIGHT - 6, footerWidth, LABEL_HEIGHT);
+            this.gifButton.setPositionAndSize(innerX, gifY, footerWidth, BUTTON_SIZE);
         }
         else
         {
             this.parkPanelContentWidgets();
-            this.titleButton.setPosition(this.getRight() + 8, this.getY() - 100);
-            this.saveButton.setPosition(this.getX() + 4, headerY);
-            this.copyButton.setPosition(this.getX() + 4 + BUTTON_SIZE + 2, headerY);
-            if (this.closeButton != null) this.toggleButton.setPosition(this.closeButton.getX() - BUTTON_SIZE - 2, headerY);
+            this.parkWidget(this.titleLabel);
+            this.parkWidget(this.panelScrollBar);
+            this.configureCollapsedIconButton(this.saveButton);
+            this.configureCollapsedIconButton(this.copyButton);
+            this.saveButton.setPositionAndSize(this.getX() + 4, headerY, BUTTON_SIZE, BUTTON_SIZE);
+            this.copyButton.setPositionAndSize(this.getX() + 4 + BUTTON_SIZE + 2, headerY, BUTTON_SIZE, BUTTON_SIZE);
+            this.gifButton.setPositionAndSize(this.toggleButton.getX() - COLLAPSED_GIF_WIDTH - 4, headerY, COLLAPSED_GIF_WIDTH, BUTTON_SIZE);
+
+            int hintX = this.copyButton.getRight() + 8;
+            int hintWidth = Math.max(0, this.gifButton.getX() - hintX - 6);
+            if (hintWidth >= 24)
+            {
+                this.interactionHint.setPositionAndSize(hintX, headerY + labelYOffset, hintWidth, LABEL_HEIGHT);
+            }
+            else
+            {
+                this.parkWidget(this.interactionHint);
+            }
         }
 
         if (this.widget != null)
         {
             int top = this.getContentTop();
             this.widget.setPositionAndSize(this.getX(), top,
-                    Math.max(1, this.getScreenWidth() - (this.panelExpanded ? this.getPanelWidth() : 0)),
+                    Math.max(1, this.getScreenWidth() - (this.panelExpanded ? panelWidth : 0)),
                     Math.max(1, this.getScreenHeight() - (top - this.getY())));
         }
+    }
+
+    private LabelWidget addLabelWidget(String text)
+    {
+        LabelWidget label = this.addWidget(new LabelWidget(0xFFE0E0E0, text));
+        label.setAutomaticWidth(false);
+        label.setAutomaticHeight(false);
+        return label;
+    }
+
+    private void configureExpandedActionButton(GenericButton button, String translationKey)
+    {
+        button.getPadding().setLeftRight(4);
+        button.getTextOffset().setCenterHorizontally(false);
+        button.getTextOffset().setXOffset(4);
+        button.setDisplayString(StringUtils.translate(translationKey));
+    }
+
+    private void configureCollapsedIconButton(GenericButton button)
+    {
+        button.getPadding().setAll(0);
+        button.getTextOffset().setCenterHorizontally(true);
+        button.getTextOffset().setXOffset(0);
+        button.setDisplayString(null);
+    }
+
+    private void updateSelectionHighlights()
+    {
+        for (int i = 0; i < this.viewButtons.length; i++)
+        {
+            boolean active = i < 7 && this.selectedPreset == i;
+            this.viewButtons[i].getBorderRenderer().getNormalSettings().setBorderWidthAndColor(active ? 1 : 0, active ? HEADER_COLOR : 0);
+        }
+
+        for (int i = 0; i < this.framingButtons.length; i++)
+        {
+            boolean active = this.captureMode == i;
+            this.framingButtons[i].getBorderRenderer().getNormalSettings().setBorderWidthAndColor(active ? 1 : 0, active ? HEADER_COLOR : 0);
+        }
+    }
+
+    private int computePanelContentHeight(int innerWidth)
+    {
+        int rows = 3; // Camera, Lighting, Export headers
+        if (this.cameraExpanded)
+        {
+            int columns = innerWidth < 200 ? 2 : 4;
+            rows += (this.viewButtons.length + columns - 1) / columns;
+            rows += 1; // rotation / direction
+            rows += innerWidth < 200 ? 2 : 1; // speed
+        }
+        if (this.lightingExpanded)
+        {
+            rows += innerWidth < 200 ? 2 : 1; // brightness
+            rows += 2; // gamma + reset
+        }
+        if (this.exportExpanded)
+        {
+            rows += innerWidth < 200 ? 2 : 1; // output
+            rows += innerWidth < 200 ? 3 : 1; // framing
+            if (this.captureMode == 2)
+            {
+                rows += innerWidth < 200 ? 2 : 1; // crop dims
+                rows += 1; // reset crop
+            }
+            rows += innerWidth < 230 ? 2 : 1; // fps / duration
+            rows += 2; // save/copy + thumbnail
+        }
+        return rows * ROW_H;
     }
 
     private void placeRow(InteractableWidget first, InteractableWidget second, int x, int y, int width, int height)
@@ -599,31 +789,49 @@ public class PreviewFullscreenScreen extends BaseScreen
         this.placePanelWidget(second, x + half + gap, y, width - half - gap, height);
     }
 
-    private void placeRow(InteractableWidget a, InteractableWidget separator, InteractableWidget b, InteractableWidget unit,
-                         int x, int y, int width, int[] widths)
+    private void placeDimensionRow(InteractableWidget a, LabelWidget separator, InteractableWidget b, LabelWidget unit,
+                                   int x, int y, int width, int fieldWidth)
     {
+        int sepW = 10;
+        int unitW = 16;
         int left = x;
-        InteractableWidget[] items = { a, separator, b, unit };
-        for (int i = 0; i < items.length; i++)
-        {
-            int w = Math.min(widths[i], Math.max(1, x + width - left));
-            this.placePanelWidget(items[i], left, y, w, BUTTON_SIZE);
-            left += w + 2;
-        }
+        int w1 = Math.min(fieldWidth, Math.max(1, x + width - left));
+        this.placePanelWidget(a, left, y, w1, BUTTON_SIZE);
+        left += w1 + 2;
+        this.placePanelLabel(separator, left, y, sepW);
+        left += sepW + 2;
+        int w2 = Math.min(fieldWidth, Math.max(1, x + width - left - unitW - 2));
+        this.placePanelWidget(b, left, y, w2, BUTTON_SIZE);
+        left += w2 + 2;
+        this.placePanelLabel(unit, left, y, Math.max(1, x + width - left));
     }
 
     private int layoutSectionHeader(GenericButton header, String name, boolean expanded, int x, int y, int width)
     {
-        header.setDisplayString(StringUtils.translate("schematicpreview.panel." + name) + (expanded ? "  −" : "  +"));
+        header.setDisplayString(StringUtils.translate("schematicpreview.panel." + name) + (expanded ? "  -" : "  +"));
         this.placePanelWidget(header, x, y, width, BUTTON_SIZE);
         return y + ROW_H;
+    }
+
+    private void placePanelLabel(LabelWidget label, int x, int y, int width)
+    {
+        this.panelWidgetY.put(label, y);
+        label.updateWidgetState();
+        if (y < this.getContentTop() || y + BUTTON_SIZE > this.getPanelFooterTop() - 4)
+        {
+            this.parkWidget(label);
+        }
+        else
+        {
+            label.setPositionAndSize(x, y + (BUTTON_SIZE - 8) / 2, Math.max(1, width), LABEL_HEIGHT);
+        }
     }
 
     private void placePanelWidget(InteractableWidget widget, int x, int y, int width, int height)
     {
         this.panelWidgetY.put(widget, y);
         widget.updateWidgetState();
-        if (y < this.getContentTop() || y + height > this.getY() + this.getScreenHeight() - BUTTON_SIZE * 2 - 20)
+        if (y < this.getContentTop() || y + height > this.getPanelFooterTop() - 4)
         {
             widget.setPositionAndSize(this.getRight() + 8, this.getY() - 100, width, height);
         }
@@ -633,10 +841,18 @@ public class PreviewFullscreenScreen extends BaseScreen
         }
     }
 
+    private void parkWidget(InteractableWidget widget)
+    {
+        if (widget != null)
+        {
+            widget.setPosition(this.getRight() + 8, this.getY() - 100);
+        }
+    }
+
     private void parkPanelContentWidgets()
     {
         this.panelWidgetY.clear();
-        for (InteractableWidget widget : this.getPanelWidgets()) widget.setPosition(this.getRight() + 8, this.getY() - 100);
+        for (InteractableWidget widget : this.getPanelWidgets()) this.parkWidget(widget);
     }
 
     @Override
@@ -660,14 +876,19 @@ public class PreviewFullscreenScreen extends BaseScreen
         return ((overflow + ROW_H - 1) / ROW_H) * ROW_H;
     }
 
+    private int getPanelFooterTop()
+    {
+        return this.getY() + this.getScreenHeight() - BUTTON_SIZE - LABEL_HEIGHT - 18;
+    }
+
     private int getPanelViewHeight()
     {
-        return Math.max(0, this.getScreenHeight() - (this.getContentTop() - this.getY()) - BUTTON_SIZE * 2 - 20);
+        return Math.max(0, this.getPanelFooterTop() - 4 - this.getContentTop());
     }
 
     private int getContentTop()
     {
-        return this.getY() + BUTTON_SIZE + 10;
+        return this.getY() + BUTTON_SIZE + 12;
     }
 
     private int getPanelWidth()
@@ -695,7 +916,6 @@ public class PreviewFullscreenScreen extends BaseScreen
     private List<InteractableWidget> getKeyboardWidgets()
     {
         List<InteractableWidget> widgets = new ArrayList<>();
-        widgets.add(this.titleButton);
         widgets.add(this.toggleButton);
         if (this.panelExpanded)
         {
@@ -715,13 +935,21 @@ public class PreviewFullscreenScreen extends BaseScreen
             widgets.add(this.exportHeader);
             if (this.exportExpanded)
             {
-                widgets.add(this.saveButton); widgets.add(this.copyButton);
                 widgets.add(this.widthField); widgets.add(this.heightField);
                 Collections.addAll(widgets, this.framingButtons);
-                widgets.add(this.cropWidthField); widgets.add(this.cropHeightField); widgets.add(this.resetCropButton);
+                if (this.captureMode == 2)
+                {
+                    widgets.add(this.cropWidthField); widgets.add(this.cropHeightField); widgets.add(this.resetCropButton);
+                }
                 widgets.add(this.fpsField); widgets.add(this.durationField);
+                widgets.add(this.saveButton); widgets.add(this.copyButton);
                 widgets.add(this.thumbnailButton);
             }
+        }
+        else
+        {
+            widgets.add(this.saveButton);
+            widgets.add(this.copyButton);
         }
         widgets.add(this.gifButton);
         if (this.closeButton != null) widgets.add(this.closeButton);
@@ -788,7 +1016,7 @@ public class PreviewFullscreenScreen extends BaseScreen
     {
         String key = "schematicpreview.button.view." + name;
         GenericButton button = GenericButton.create(BUTTON_SIZE, () ->
-                (this.selectedPreset == presetIndex ? "✓ " : "") + StringUtils.translate(key),
+                (this.selectedPreset == presetIndex ? "* " : "") + StringUtils.translate(key),
                 () -> {
                     if (this.widget != null)
                     {
@@ -805,35 +1033,41 @@ public class PreviewFullscreenScreen extends BaseScreen
                         }
                     }
                 });
+        button.setAutomaticWidth(false);
         return button;
     }
 
     private GenericButton createActionButton(java.util.function.Supplier<String> label, ButtonActionListener action)
     {
-        return GenericButton.create(BUTTON_SIZE, label, action);
+        GenericButton button = GenericButton.create(BUTTON_SIZE, label, action);
+        button.setAutomaticWidth(false);
+        return button;
     }
 
     private GenericButton createFramingButton(int mode, String name)
     {
-        return GenericButton.create(BUTTON_SIZE, () ->
-                (this.captureMode == mode ? "✓ " : "") + StringUtils.translate("schematicpreview.button.gif." + name),
+        GenericButton button = GenericButton.create(BUTTON_SIZE, () ->
+                (this.captureMode == mode ? "* " : "") + StringUtils.translate("schematicpreview.button.gif." + name),
                 () -> {
                     this.captureMode = mode;
                     this.updateCropAspect();
                 });
+        button.setAutomaticWidth(false);
+        return button;
     }
 
     private GenericButton createSectionHeader(String name, Runnable action)
     {
-        return GenericButton.create(BUTTON_SIZE, () -> StringUtils.translate("schematicpreview.panel." + name),
+        GenericButton header = GenericButton.create(BUTTON_SIZE, () -> StringUtils.translate("schematicpreview.panel." + name),
                 () -> action.run());
-    }
-
-    private String getSchematicName()
-    {
-        String name = this.path.getFileName().toString();
-        int max = Math.max(10, (this.getPanelWidth() - 58) / 6);
-        return name.length() > max ? name.substring(0, max - 1) + "…" : name;
+        header.setAutomaticWidth(false);
+        header.setRenderButtonBackgroundTexture(false);
+        header.getBackgroundRenderer().getNormalSettings().setEnabledAndColor(true, 0xFF222222);
+        header.getBackgroundRenderer().getHoverSettings().setEnabledAndColor(true, 0xFF2D2D2D);
+        header.getBorderRenderer().getNormalSettings().setBorderWidthAndColor(1, PANEL_DIVIDER);
+        header.getTextSettings().setTextColor(HEADER_COLOR);
+        header.getTextSettings().setHoveredTextColor(0xFFA0C8FF);
+        return header;
     }
 
     private void updateCropAspect()
@@ -918,6 +1152,10 @@ public class PreviewFullscreenScreen extends BaseScreen
         {
             status = StringUtils.translate("schematicpreview.status.gif_progress", this.widget.getGifFramesCaptured(),
                     job.getFrameCount(), job.getFramesWritten(), job.getFrameCount());
+        }
+        else if (status.isEmpty() && this.captureMode == 2 && (this.widget == null || this.widget.hasCropSelection() == false))
+        {
+            status = StringUtils.translate("schematicpreview.message.gif_crop_missing");
         }
         else if (status.isEmpty() && dev.froyln.schematicpreview.gui.GifCaptureMath.isValid(
                 this.captureWidth, this.captureHeight, this.captureFps, this.captureDuration))
@@ -1004,7 +1242,6 @@ public class PreviewFullscreenScreen extends BaseScreen
     {
         this.positionButtons();
         super.drawScreen(mouseX, mouseY, partialTicks);
-        this.renderKeyboardFocus();
 
         if (this.pendingThumbnailConfirmation != null)
         {
@@ -1075,6 +1312,7 @@ public class PreviewFullscreenScreen extends BaseScreen
                         Math.floorMod(current + step, widgets.size());
                 if (focusedField != null) focusedField.setFocused(false);
                 this.keyboardFocus = widgets.get(next);
+                this.keyboardFocusVisible = true;
                 if (this.keyboardFocus instanceof BaseTextFieldWidget)
                 {
                     BaseTextFieldWidget nextField = (BaseTextFieldWidget) this.keyboardFocus;
@@ -1115,6 +1353,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         {
             if (field != this.keyboardFocus) this.rememberFieldStart(field);
             this.keyboardFocus = field;
+            this.keyboardFocusVisible = false;
         }
         else
         {
@@ -1123,6 +1362,7 @@ public class PreviewFullscreenScreen extends BaseScreen
                 this.fieldStartValues.remove((BaseTextFieldWidget) this.keyboardFocus);
                 this.keyboardFocus = null;
             }
+            this.keyboardFocusVisible = false;
             for (InteractableWidget widget : this.getKeyboardWidgets())
             {
                 if (widget.isMouseOver(mouseX, mouseY))
@@ -1161,7 +1401,7 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private void renderKeyboardFocus()
     {
-        if (this.keyboardFocus != null && this.keyboardFocus.getX() <= this.getRight() &&
+        if (this.keyboardFocusVisible && this.keyboardFocus != null && this.keyboardFocus.getX() <= this.getRight() &&
             this.keyboardFocus.getY() >= this.getY() && this.getKeyboardWidgets().contains(this.keyboardFocus))
         {
             ShapeRenderUtils.renderOutlinedRectangle(this.keyboardFocus.getX() - 1, this.keyboardFocus.getY() - 1,

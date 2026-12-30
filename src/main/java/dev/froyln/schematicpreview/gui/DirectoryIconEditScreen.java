@@ -40,7 +40,6 @@ public class DirectoryIconEditScreen extends BaseTextInputScreen
         this.setLabelText("schematicpreview.gui.change_directory_icon");
 
         this.positionButton = GenericButton.create(20, this::getPositionButtonLabel, this::cyclePosition);
-        this.positionButton.setWidth(Math.max(100, this.positionButton.getWidth()));
         this.positionButton.setAutomaticWidth(false);
     }
 
@@ -57,7 +56,14 @@ public class DirectoryIconEditScreen extends BaseTextInputScreen
     {
         super.updateWidgetPositions();
 
-        this.positionButton.setPosition(this.textField.getX(), this.okButton.getY() + 26);
+        int x = this.textField.getX();
+        int posY = this.textField.getBottom() + 6;
+        this.positionButton.setPositionAndSize(x, posY, this.textField.getWidth(), 20);
+
+        int actionY = this.positionButton.getBottom() + 6;
+        this.okButton.setPosition(x, actionY);
+        this.resetButton.setPosition(this.okButton.getRight() + 6, actionY);
+        this.cancelButton.setPosition(this.resetButton.getRight() + 6, actionY);
     }
 
     @Override

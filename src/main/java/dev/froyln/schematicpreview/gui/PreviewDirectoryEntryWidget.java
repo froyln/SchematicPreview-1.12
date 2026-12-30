@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 
 import fi.dy.masa.malilib.gui.BaseScreen;
 import fi.dy.masa.malilib.gui.icon.FileBrowserIconProvider;
+import fi.dy.masa.malilib.gui.icon.Icon;
 import fi.dy.masa.malilib.gui.util.ScreenContext;
 import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget;
 import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget.DirectoryEntry;
@@ -37,6 +38,8 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
     private final PreviewType previewType;
     private final DirectoryEntryType entryType;
     @Nullable private final DirectoryIconStore.Entry iconEntry;
+    @Nullable private final Item customIconItem;
+    @Nullable private final Icon fallbackIcon;
     private final boolean wantsDirectoryPreview;
     private final boolean showBigVisual;
     @Nullable private StyledTextLine clampedTileName;
@@ -50,11 +53,13 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         this.previewType = previewType;
         this.entryType = entry.getType();
         this.iconEntry = this.entryType == DirectoryEntryType.DIRECTORY ? DirectoryIconStore.get(entry.getFullPath()) : null;
+        this.customIconItem = this.iconEntry != null ? Item.getByNameOrId(this.iconEntry.itemId) : null;
+        this.fallbackIcon = this.getIcon();
 
         this.wantsDirectoryPreview = this.entryType == DirectoryEntryType.DIRECTORY && previewType.hasPreview() &&
                 (this.iconEntry == null || this.iconEntry.position == IconPosition.DEFAULT_WITH_SCHEMATIC);
 
-        boolean directoryBigIcon = this.iconEntry != null && this.iconEntry.position == IconPosition.CENTER;
+        boolean directoryBigIcon = this.customIconItem != null && this.iconEntry.position == IconPosition.CENTER;
 
         this.showBigVisual = (this.entryType == DirectoryEntryType.FILE && previewType.hasPreview()) ||
                               directoryBigIcon || this.wantsDirectoryPreview;
@@ -64,15 +69,22 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
             this.translateAndAddHoverString("schematicpreview.button.change_directory_icon");
         }
 
-        // The vanilla type icon is kept as the fallback for whatever nothing draws over.
-        if (this.showBigVisual)
+        // Suppress the default icon when we control the entry's visual so it never bleeds behind
+        // transparent thumbnails, centered tiles, or custom item icons; we draw fallbackIcon only
+        // if nothing else renders.
+        if (previewType.isTile() || this.showBigVisual || this.customIconItem != null)
         {
-            if (previewType.isTile())
-            {
-                int maxWidth = this.getWidth() - PREVIEW_PADDING * 2;
-                this.clampedTileName = StyledTextUtils.clampStyledTextToMaxWidth(this.fullNameText, maxWidth, LeftRight.RIGHT, " ...");
-            }
-            else if (previewType == PreviewType.LIST_PREVIEW && Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue())
+            this.setIcon(null);
+        }
+
+        if (previewType.isTile())
+        {
+            int maxWidth = Math.max(8, this.getWidth() - PREVIEW_PADDING * 2);
+            this.clampedTileName = StyledTextUtils.clampStyledTextToMaxWidth(this.fullNameText, maxWidth, LeftRight.RIGHT, " ...");
+        }
+        else if (this.showBigVisual)
+        {
+            if (previewType == PreviewType.LIST_PREVIEW && Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue())
             {
                 this.textOffset.setXOffset(this.listPreviewWidth() + PREVIEW_PADDING + 1);
             }
@@ -111,36 +123,60 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
     {
         super.renderAt(x, y, z, ctx);
 
+        boolean drewVisual = false;
+
         if (this.entryType == DirectoryEntryType.DIRECTORY)
         {
-            this.renderDirectoryVisual(x, y, z);
+            drewVisual = this.renderDirectoryVisual(x, y, z);
         }
         else if (this.showBigVisual)
         {
-            this.renderPreviewBox(this.data.getFullPath(), x, y, z);
+            drewVisual = this.renderPreviewBox(this.data.getFullPath(), x, y, z);
+        }
+
+        if (drewVisual == false && this.getIcon() == null && this.fallbackIcon != null)
+        {
+            this.renderFallbackIcon(x, y, z + 0.5f);
+        }
+    }
+
+    private void renderFallbackIcon(int x, int y, float z)
+    {
+        if (this.previewType.isTile())
+        {
+            int[] box = this.previewBox(x, y);
+            int ix = box[0] + (box[2] - this.fallbackIcon.getWidth()) / 2;
+            int iy = box[1] + (box[3] - this.fallbackIcon.getHeight()) / 2;
+            this.fallbackIcon.renderAt(ix, iy, z);
+        }
+        else
+        {
+            int ix = x + 2;
+            int iy = y + (this.getHeight() - this.fallbackIcon.getHeight()) / 2;
+            this.fallbackIcon.renderAt(ix, iy, z);
         }
     }
 
     /**
      * The rectangle {@code {x, y, width, height}} a schematic preview or a centered directory
-     * icon is drawn into: the whole cell above the name strip for tiles, a padded square at
+     * icon is drawn into: the whole cell above the name strip for tiles, a padded box at
      * the left of the row for lists.
      */
     private int[] previewBox(int x, int y)
     {
         if (this.previewType.isTile())
         {
-            return new int[] { x, y, this.getWidth(), this.getHeight() - TILE_TEXT_STRIP_HEIGHT };
+            return new int[] { x, y, this.getWidth(), Math.max(0, this.getHeight() - TILE_TEXT_STRIP_HEIGHT) };
         }
 
         if (this.previewType == PreviewType.LIST_PREVIEW && Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue())
         {
-            int previewHeight = this.getHeight() - PREVIEW_PADDING * 2;
+            int previewHeight = Math.max(1, this.getHeight() - PREVIEW_PADDING * 2);
             return new int[] { x + PREVIEW_PADDING, y + PREVIEW_PADDING, this.listPreviewWidth(), previewHeight };
         }
 
-        int size = Math.min(16, this.getHeight() - PREVIEW_PADDING * 2);
-        return new int[] { x + PREVIEW_PADDING, y + PREVIEW_PADDING, size, size };
+        int size = Math.max(1, Math.min(16, this.getHeight() - PREVIEW_PADDING * 2));
+        return new int[] { x + PREVIEW_PADDING, y + (this.getHeight() - size) / 2, size, size };
     }
 
     private int listPreviewWidth()
@@ -149,18 +185,28 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         return Math.max(1, Math.min(this.getWidth() * 2 / 3, Math.round(height * 1.6f)));
     }
 
-    private void renderPreviewBox(Path schematicPath, int x, int y, float z)
+    private boolean renderPreviewBox(Path schematicPath, int x, int y, float z)
     {
         int[] box = this.previewBox(x, y);
-        if (Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue() == false ||
-            PreviewCache.renderSmallPreview(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f) == false)
+
+        if (box[2] <= 0 || box[3] <= 0)
         {
-            SchematicThumbnailCache.render(schematicPath, box[0], box[1], box[2], box[3]);
+            return false;
         }
+
+        if (Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue() &&
+            PreviewCache.renderSmallPreview(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f))
+        {
+            return true;
+        }
+
+        return SchematicThumbnailCache.render(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f);
     }
 
-    private void renderDirectoryVisual(int x, int y, float z)
+    private boolean renderDirectoryVisual(int x, int y, float z)
     {
+        boolean drew = false;
+
         if (this.wantsDirectoryPreview)
         {
             Path file = PreviewCache.getFirstSchematicIn(this.data.getFullPath(),
@@ -168,42 +214,42 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
 
             if (file != null)
             {
-                this.renderPreviewBox(file, x, y, z);
+                drew = this.renderPreviewBox(file, x, y, z);
             }
         }
 
-        if (this.iconEntry == null)
+        if (this.customIconItem == null || this.iconEntry == null)
         {
-            return;
+            return drew;
         }
 
-        Item item = Item.getByNameOrId(this.iconEntry.itemId);
+        ItemStack stack = new ItemStack(this.customIconItem);
 
-        if (item == null)
-        {
-            return;
-        }
-
-        ItemStack stack = new ItemStack(item);
-
-        if (this.iconEntry.position == IconPosition.CENTER)
+        if (this.iconEntry.position == IconPosition.CENTER || (this.previewType.isTile() && this.iconEntry.position == IconPosition.DEFAULT))
         {
             int[] box = this.previewBox(x, y);
-            int scale = Math.max(1, Math.min(box[2], box[3]) / 20);
-            int drawX = box[0] + (box[2] - 16 * scale) / 2;
-            int drawY = box[1] + (box[3] - 16 * scale) / 2;
+            int minDim = Math.min(box[2], box[3]);
+            float scale = minDim >= 20 ? Math.max(1, minDim / 20) : Math.max(0.5f, minDim / 16f);
+            int drawSize = Math.round(16 * scale);
+            int drawX = box[0] + (box[2] - drawSize) / 2;
+            int drawY = box[1] + (box[3] - drawSize) / 2;
             ItemRenderUtils.renderStackAt(stack, drawX, drawY, z + 0.6f, scale, this.mc);
         }
         else
         {
-            ItemRenderUtils.renderStackAt(stack, x + 2, y + (this.getHeight() - 16) / 2, z + 0.6f, 1f, this.mc);
+            int maxIcon = Math.max(8, Math.min(16, this.getHeight() - 2));
+            float scale = maxIcon / 16f;
+            int drawY = y + (this.getHeight() - maxIcon) / 2;
+            ItemRenderUtils.renderStackAt(stack, x + 2, drawY, z + 0.6f, scale, this.mc);
         }
+
+        return true;
     }
 
     @Override
     protected void renderInfoColumns(int x, int y, float z, ScreenContext ctx)
     {
-        if (this.showBigVisual && this.previewType.isTile())
+        if (this.previewType.isTile())
         {
             if (this.clampedTileName != null)
             {
@@ -213,6 +259,23 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
             }
 
             return;
+        }
+
+        int extraOffset = this.textOffset.getXOffset() - 20;
+
+        if (extraOffset > 0 && NAME_COLUMN.getWidth() > 0)
+        {
+            int maxNameWidth = Math.max(16, NAME_COLUMN.getWidth() - this.textOffset.getXOffset() - 4);
+
+            if (this.fullNameText.renderWidth >= maxNameWidth)
+            {
+                this.clampedNameText = StyledTextUtils.clampStyledTextToMaxWidth(
+                        this.fullNameText, maxNameWidth, LeftRight.RIGHT, " ...");
+            }
+            else
+            {
+                this.clampedNameText = null;
+            }
         }
 
         super.renderInfoColumns(x, y, z, ctx);

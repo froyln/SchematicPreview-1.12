@@ -3,6 +3,7 @@ package dev.froyln.schematicpreview.config;
 import java.util.Locale;
 import java.util.function.IntUnaryOperator;
 import fi.dy.masa.malilib.config.value.OptionListConfigValue;
+import fi.dy.masa.malilib.util.StringUtils;
 
 public enum PreviewType implements OptionListConfigValue
 {
@@ -52,7 +53,7 @@ public enum PreviewType implements OptionListConfigValue
     @Override
     public String getDisplayName()
     {
-        return this.name();
+        return StringUtils.translate("schematicpreview.preview_type." + this.getName());
     }
 
     private static int tileWidthToHeight(int width)

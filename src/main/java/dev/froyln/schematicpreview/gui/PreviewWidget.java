@@ -13,10 +13,13 @@ import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
+import com.google.common.collect.ImmutableList;
+
 import fi.dy.masa.malilib.gui.BaseScreen;
 import fi.dy.masa.malilib.gui.util.ScreenContext;
 import fi.dy.masa.malilib.gui.widget.InteractableWidget;
 import fi.dy.masa.malilib.render.ShapeRenderUtils;
+import fi.dy.masa.malilib.render.text.StyledTextLine;
 
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.gui.GifExportJob;
@@ -42,6 +45,7 @@ public class PreviewWidget extends InteractableWidget
 
     private final Path path;
     private final boolean sidePanelWidget;
+    private final boolean fullscreenButtonOnly;
     @Nullable private Framebuffer fbo;
 
     private boolean cameraInitialized;
@@ -121,6 +125,7 @@ public class PreviewWidget extends InteractableWidget
     @Nullable private Runnable manualViewListener;
 
     private boolean freecam;
+    private int hoveredOverlayButton;
     private boolean dragging;
     private int dragButton;
     private int dragStartMouseX;
@@ -133,15 +138,27 @@ public class PreviewWidget extends InteractableWidget
 
     public PreviewWidget(int x, int y, int width, int height, Path path)
     {
-        this(x, y, width, height, path, false);
+        this(x, y, width, height, path, false, false);
     }
 
     public PreviewWidget(int x, int y, int width, int height, Path path, boolean sidePanelWidget)
+    {
+        this(x, y, width, height, path, sidePanelWidget, false);
+    }
+
+    public PreviewWidget(int x, int y, int width, int height, Path path, boolean sidePanelWidget, boolean fullscreenButtonOnly)
     {
         super(x, y, width, height);
 
         this.path = path;
         this.sidePanelWidget = sidePanelWidget;
+        this.fullscreenButtonOnly = fullscreenButtonOnly;
+    }
+
+    private boolean isButtonOnlyMode()
+    {
+        return this.fullscreenButtonOnly ||
+               (this.sidePanelWidget && Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() == false);
     }
 
     private void openFullscreen()
@@ -251,6 +268,11 @@ public class PreviewWidget extends InteractableWidget
 
     private boolean isOverFullscreenButton(int mouseX, int mouseY)
     {
+        if (this.sidePanelWidget == false)
+        {
+            return false;
+        }
+
         int x = this.getFullscreenButtonX();
         int y = this.getY() + 2;
         return mouseX >= x && mouseX < x + BUTTON_SIZE && mouseY >= y && mouseY < y + BUTTON_SIZE;
@@ -258,6 +280,11 @@ public class PreviewWidget extends InteractableWidget
 
     private boolean isOverFreecamButton(int mouseX, int mouseY)
     {
+        if (this.isButtonOnlyMode())
+        {
+            return false;
+        }
+
         int x = this.getFreecamButtonX();
         int y = this.getY() + 2;
         return mouseX >= x && mouseX < x + BUTTON_SIZE && mouseY >= y && mouseY < y + BUTTON_SIZE;
@@ -270,7 +297,45 @@ public class PreviewWidget extends InteractableWidget
 
     private int getFreecamButtonX()
     {
-        return this.getFullscreenButtonX() - 2 - BUTTON_SIZE;
+        return this.sidePanelWidget ? this.getFullscreenButtonX() - 2 - BUTTON_SIZE : this.getRight() - 2 - BUTTON_SIZE;
+    }
+
+    private void updateHoveredOverlayButton(int mouseX, int mouseY)
+    {
+        if (this.isOverFullscreenButton(mouseX, mouseY))
+        {
+            this.hoveredOverlayButton = 1;
+        }
+        else if (this.isOverFreecamButton(mouseX, mouseY))
+        {
+            this.hoveredOverlayButton = 2;
+        }
+        else
+        {
+            this.hoveredOverlayButton = 0;
+        }
+    }
+
+    @Override
+    public boolean hasHoverText()
+    {
+        return this.hoveredOverlayButton != 0 || super.hasHoverText();
+    }
+
+    @Override
+    public ImmutableList<StyledTextLine> getHoverText()
+    {
+        if (this.hoveredOverlayButton == 1)
+        {
+            return ImmutableList.of(StyledTextLine.translate("schematicpreview.button.fullscreen"));
+        }
+
+        if (this.hoveredOverlayButton == 2)
+        {
+            return ImmutableList.of(StyledTextLine.translate("schematicpreview.button.freecam"));
+        }
+
+        return super.getHoverText();
     }
 
     @Override
@@ -287,7 +352,7 @@ public class PreviewWidget extends InteractableWidget
             return true;
         }
 
-        if (this.sidePanelWidget && Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() == false)
+        if (this.isButtonOnlyMode())
         {
             return false;
         }
@@ -368,6 +433,8 @@ public class PreviewWidget extends InteractableWidget
     @Override
     public boolean onMouseMoved(int mouseX, int mouseY)
     {
+        this.updateHoveredOverlayButton(mouseX, mouseY);
+
         if (this.dragging)
         {
             if (this.cropSelecting && this.dragButton == 0 && this.cropDragMode != CROP_DRAG_NONE)
@@ -440,6 +507,11 @@ public class PreviewWidget extends InteractableWidget
     @Override
     protected boolean onMouseScrolled(int mouseX, int mouseY, double mouseWheelDelta)
     {
+        if (this.isButtonOnlyMode())
+        {
+            return false;
+        }
+
         if (this.gifExport != null && this.gifExport.isFinished() == false)
         {
             return true;
@@ -464,7 +536,7 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
-        if (this.sidePanelWidget && Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() == false)
+        if (this.isButtonOnlyMode())
         {
             if (this.fbo != null)
             {
@@ -656,15 +728,20 @@ public class PreviewWidget extends InteractableWidget
 
     private void renderOverlayButtons(int x, int y, ScreenContext ctx)
     {
+        this.updateHoveredOverlayButton(ctx.mouseX, ctx.mouseY);
         int barY = this.getY() + 2;
-        ShapeRenderUtils.renderRectangle(this.getFullscreenButtonX(), barY, this.getZ() + 1f, BUTTON_SIZE, BUTTON_SIZE, 0x80000000);
-        SchematicPreviewIcons.FULLSCREEN.renderAt(this.getFullscreenButtonX(), barY, this.getZ() + 2f, true, this.isOverFullscreenButton(ctx.mouseX, ctx.mouseY));
 
-        if (this.sidePanelWidget == false || Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue())
+        if (this.sidePanelWidget)
+        {
+            ShapeRenderUtils.renderRectangle(this.getFullscreenButtonX(), barY, this.getZ() + 2f, BUTTON_SIZE, BUTTON_SIZE, 0x80000000);
+            SchematicPreviewIcons.FULLSCREEN.renderAt(this.getFullscreenButtonX(), barY, this.getZ() + 2.5f, true, this.isOverFullscreenButton(ctx.mouseX, ctx.mouseY));
+        }
+
+        if (this.isButtonOnlyMode() == false)
         {
             int freecamColor = this.freecam ? 0xFF3070FF : 0x80000000;
-            ShapeRenderUtils.renderRectangle(this.getFreecamButtonX(), barY, this.getZ() + 1f, BUTTON_SIZE, BUTTON_SIZE, freecamColor);
-            SchematicPreviewIcons.FREECAM.renderAt(this.getFreecamButtonX(), barY, this.getZ() + 2f, true, this.isOverFreecamButton(ctx.mouseX, ctx.mouseY));
+            ShapeRenderUtils.renderRectangle(this.getFreecamButtonX(), barY, this.getZ() + 2f, BUTTON_SIZE, BUTTON_SIZE, freecamColor);
+            SchematicPreviewIcons.FREECAM.renderAt(this.getFreecamButtonX(), barY, this.getZ() + 2.5f, true, this.isOverFreecamButton(ctx.mouseX, ctx.mouseY));
         }
     }
 
@@ -1088,7 +1165,11 @@ public class PreviewWidget extends InteractableWidget
         int top = y + frameY;
         int right = left + frameWidth;
         int bottom = top + frameHeight;
-        float z = this.getZ() + 3f;
+        int viewLeft = x;
+        int viewTop = y;
+        int viewRight = x + this.getWidth();
+        int viewBottom = y + this.getHeight();
+        float z = this.getZ() + 0.5f;
 
         if (this.cropSelecting)
         {
@@ -1101,12 +1182,37 @@ public class PreviewWidget extends InteractableWidget
                 int outputHeight = frameHeight;
                 if (cropAspect > this.outputAspect) outputHeight = (int) Math.ceil(frameWidth / this.outputAspect);
                 else outputWidth = (int) Math.ceil(frameHeight * this.outputAspect);
-                int outputX = x + this.cropX + (this.cropWidth - outputWidth) / 2;
-                int outputY = y + this.cropY + (this.cropHeight - outputHeight) / 2;
-                ShapeRenderUtils.renderRectangle(outputX, outputY, z + 0.05f, outputWidth, 1, 0xFFB0CFFF);
-                ShapeRenderUtils.renderRectangle(outputX, outputY + outputHeight - 1, z + 0.05f, outputWidth, 1, 0xFFB0CFFF);
-                ShapeRenderUtils.renderRectangle(outputX, outputY, z + 0.05f, 1, outputHeight, 0xFFB0CFFF);
-                ShapeRenderUtils.renderRectangle(outputX + outputWidth - 1, outputY, z + 0.05f, 1, outputHeight, 0xFFB0CFFF);
+                int outLeft = x + this.cropX + (this.cropWidth - outputWidth) / 2;
+                int outTop = y + this.cropY + (this.cropHeight - outputHeight) / 2;
+                int outRight = outLeft + outputWidth;
+                int outBottom = outTop + outputHeight;
+                int clipLeft = Math.max(viewLeft, outLeft);
+                int clipRight = Math.min(viewRight, outRight);
+                int clipTop = Math.max(viewTop, outTop);
+                int clipBottom = Math.min(viewBottom, outBottom);
+
+                if (clipRight > clipLeft)
+                {
+                    if (outTop >= viewTop && outTop < viewBottom)
+                    {
+                        ShapeRenderUtils.renderRectangle(clipLeft, outTop, z + 0.05f, clipRight - clipLeft, 1, 0xFFB0CFFF);
+                    }
+                    if (outBottom - 1 >= viewTop && outBottom - 1 < viewBottom)
+                    {
+                        ShapeRenderUtils.renderRectangle(clipLeft, outBottom - 1, z + 0.05f, clipRight - clipLeft, 1, 0xFFB0CFFF);
+                    }
+                }
+                if (clipBottom > clipTop)
+                {
+                    if (outLeft >= viewLeft && outLeft < viewRight)
+                    {
+                        ShapeRenderUtils.renderRectangle(outLeft, clipTop, z + 0.05f, 1, clipBottom - clipTop, 0xFFB0CFFF);
+                    }
+                    if (outRight - 1 >= viewLeft && outRight - 1 < viewRight)
+                    {
+                        ShapeRenderUtils.renderRectangle(outRight - 1, clipTop, z + 0.05f, 1, clipBottom - clipTop, 0xFFB0CFFF);
+                    }
+                }
             }
         }
 
@@ -1118,14 +1224,20 @@ public class PreviewWidget extends InteractableWidget
         if (this.cropSelecting && this.hasCropSelection())
         {
             int half = CROP_HANDLE_SIZE / 2;
-            ShapeRenderUtils.renderRectangle(left - half, top - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
-            ShapeRenderUtils.renderRectangle(right - half, top - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
-            ShapeRenderUtils.renderRectangle(left - half, bottom - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
-            ShapeRenderUtils.renderRectangle(right - half, bottom - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
-            ShapeRenderUtils.renderRectangle((left + right) / 2 - half, top - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
-            ShapeRenderUtils.renderRectangle(right - half, (top + bottom) / 2 - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
-            ShapeRenderUtils.renderRectangle((left + right) / 2 - half, bottom - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
-            ShapeRenderUtils.renderRectangle(left - half, (top + bottom) / 2 - half, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
+            int maxHandleX = Math.max(viewLeft, viewRight - CROP_HANDLE_SIZE);
+            int maxHandleY = Math.max(viewTop, viewBottom - CROP_HANDLE_SIZE);
+            int[][] handles = {
+                { left, top }, { right, top }, { left, bottom }, { right, bottom },
+                { (left + right) / 2, top }, { right, (top + bottom) / 2 },
+                { (left + right) / 2, bottom }, { left, (top + bottom) / 2 }
+            };
+
+            for (int[] handle : handles)
+            {
+                int hx = MathHelper.clamp(handle[0] - half, viewLeft, maxHandleX);
+                int hy = MathHelper.clamp(handle[1] - half, viewTop, maxHandleY);
+                ShapeRenderUtils.renderRectangle(hx, hy, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
+            }
         }
     }
 

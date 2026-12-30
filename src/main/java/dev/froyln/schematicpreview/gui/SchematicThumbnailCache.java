@@ -14,11 +14,14 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
 
+import org.lwjgl.opengl.GL11;
+
 import dev.froyln.schematicpreview.materials.SchematicFileRevision;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
+import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureUtil;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 
 /** Reads the Litematica metadata image without constructing its block containers. */
 public final class SchematicThumbnailCache
@@ -37,18 +40,18 @@ public final class SchematicThumbnailCache
     {
     }
 
-    public static void render(Path path, int x, int y, int width, int height)
+    public static boolean render(Path path, int x, int y, int width, int height, float z)
     {
         if (width <= 0 || height <= 0 || path.getFileName() == null ||
             path.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".litematic") == false)
         {
-            return;
+            return false;
         }
 
         Entry entry = getEntry(path);
         if (entry == null)
         {
-            return;
+            return false;
         }
 
         if (entry.image == null && entry.imageFuture.isDone())
@@ -65,7 +68,7 @@ public final class SchematicThumbnailCache
 
         if (entry.image == null)
         {
-            return;
+            return false;
         }
 
         if (entry.textureId == 0)
@@ -85,11 +88,23 @@ public final class SchematicThumbnailCache
 
         GlStateManager.enableTexture2D();
         GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                                            GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
         GlStateManager.color(1f, 1f, 1f, 1f);
         GlStateManager.bindTexture(entry.textureId);
-        Gui.drawScaledCustomSizeModalRect(drawX, drawY, 0, 0, imageWidth, imageHeight,
-                drawWidth, drawHeight, imageWidth, imageHeight);
+
+        Tessellator tessellator = Tessellator.getInstance();
+        BufferBuilder buffer = tessellator.getBuffer();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
+        buffer.pos(drawX, drawY + drawHeight, z).tex(0.0, 1.0).endVertex();
+        buffer.pos(drawX + drawWidth, drawY + drawHeight, z).tex(1.0, 1.0).endVertex();
+        buffer.pos(drawX + drawWidth, drawY, z).tex(1.0, 0.0).endVertex();
+        buffer.pos(drawX, drawY, z).tex(0.0, 0.0).endVertex();
+        tessellator.draw();
+
+        GlStateManager.disableBlend();
         GlStateManager.resetColor();
+        return true;
     }
 
     @Nullable
