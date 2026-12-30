@@ -6,11 +6,15 @@ A [Litematica](https://github.com/maruohon/litematica) addon for Minecraft 1.12.
 re-implemented from scratch:
 
 - **Schematic previews** — live 3D preview of the selected schematic in the browser side
-  panel (drag to rotate, scroll to zoom, fullscreen and free-camera modes) and small previews
-  per entry in list or 3/4/5-column tile layouts.
+  panel (drag to rotate, scroll to zoom, freecam and fullscreen modes) plus embedded
+  thumbnails or opt-in cached 3D previews in list or 3/4/5-column tile layouts.
+- **Fullscreen inspector & export** — collapsible side panel with camera presets, auto-rotation
+  (configurable speed and direction), schematic block lighting (brightness & gamma override),
+  arbitrary rectangular crop, transparent **Save PNG** / **Copy** / **Export GIF**, and
+  **Save schematic thumbnail** (writes the current view into a `.litematic`'s 140×140 embedded
+  thumbnail).
 - **Directory icons** — right-click a folder to give it any item as icon.
 - **Replace button** in the material list — swap every block of one type in the schematic.
-
 - **Save / Save as** in the material list — write a schematic edited with Replace back to
   disk (overwrite or new file) without loading or placing it first.
 - **Open schematics folder** button in Litematica's main menu — opens the schematics
@@ -18,29 +22,37 @@ re-implemented from scratch:
 
 ## Screenshots
 
-<!-- Drop PNGs into docs/images/ with these names; the table renders once they exist. -->
-
-| Browser side panel | Fullscreen preview |
+| Browser side panel | Fullscreen preview & inspector |
 |---|---|
 | ![side panel](docs/images/side-panel.png) | ![fullscreen](docs/images/fullscreen.png) |
 
-| Material list with Replace / Save / Save as |
-|---|
-| ![replace](docs/images/replace.png) |
-
-<!-- Wanted: docs/images/tiles.png — the browser in a tile layout (preview-type button). -->
+| Tile layout browser | Material list with Replace / Save / Save as |
+|---|---|
+| ![tiles](docs/images/tiles.png) | ![replace](docs/images/replace.png) |
 
 ## Usage
 
 - **Config screen:** `Right Shift + F8` (rebindable) or LiteLoader's mod panel. Tabs Generic /
   Menu / Preview / Hotkeys.
-- **Preview:** select a schematic in any Litematica browser. Drag = rotate, scroll = zoom,
-  the two buttons in the preview's corner open **fullscreen** and toggle **freecam** (in
-  freecam, drag pans instead of orbiting). Fullscreen has **Save PNG** and **Copy** buttons
-  (Wayland desktops need `wl-copy` on PATH for Copy).
-- **Preview type:** the grid button next to the browser's path bar cycles List / List preview /
-  Tile 5 / 4 / 3 columns (right-click cycles backwards). Tile and list previews are skipped for
-  schematics above `previewMaxVolume` blocks (default 125 000).
+- **Side-panel preview:** select a schematic in any Litematica browser. Drag = rotate,
+  scroll = zoom, the two buttons in the preview's top-right corner open **fullscreen** and
+  toggle **freecam** (in freecam, drag pans instead of orbiting). Can be toggled off via
+  `showSidePanelPreview` while keeping the fullscreen button reachable.
+- **Fullscreen inspector:**
+  - **Camera:** 7 view presets (`Front`, `Back`, `Left`, `Right`, `Top`, `Bottom`, `Isometric`),
+    `Reset`, `Rotate` and `Clockwise` toggles, and a continuous `Speed` slider/field (`0–180 °/s`).
+  - **Lighting:** block light `Brightness` (`0–15`), `Gamma override` toggle (preview lightmap
+    only — does not alter game gamma), and `Reset lighting`.
+  - **Export:** custom output dimensions (`px`), `Fit` / `Current` / `Crop` framing (in `Crop`
+    mode, drag on the preview or enter exact dimensions), `FPS` and `Duration` for transparent
+    rotating **Export GIF**, **Save PNG**, **Copy** (Wayland desktops need `wl-copy` on `PATH`),
+    and **Save schematic thumbnail** for `.litematic` files.
+  - Click **Hide** to collapse the inspector and view the schematic across the full screen.
+- **Preview type:** the grid icon at the right end of the browser's navigation bar cycles
+  List / List Preview / Tile (5 / 4 / 3 cols) (right-click cycles backwards). Browser entries
+  display embedded `.litematic` thumbnails by default; enable `enableEntry3DPreviews` in the
+  Menu config tab for cached 3D entry previews (skipped above `previewMaxVolume`, default
+  125 000 blocks).
 - **Directory icons:** right-click a folder's icon in the browser, type an item id
   (`minecraft:diamond_block`), pick a position. Stored in `config/schematicpreview_icons.json`.
 - **Replace:** open a material list (browser → *Material list*, or Loaded Schematics), click
