@@ -136,7 +136,7 @@ public final class SchematicThumbnailSaver
                 {
                     schematic.getMetadata().setPreviewImagePixelData(resultPixels);
                     SchematicFileRevision.remember(schematic, resultRevision);
-                    PreviewCache.invalidateThumbnail(file);
+                    PreviewCache.onThumbnailUpdated(file, resultRevision);
                     MessageDispatcher.success().translate("schematicpreview.message.thumbnail_saved", file.getFileName().toString());
                 }
                 else if (resultChanged)

@@ -16,14 +16,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nullable;
 
-import org.lwjgl.opengl.GL11;
-
 import dev.froyln.schematicpreview.materials.SchematicFileRevision;
-import net.minecraft.client.renderer.BufferBuilder;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.Tessellator;
+import dev.froyln.schematicpreview.render.PreviewRenderUtils;
 import net.minecraft.client.renderer.texture.TextureUtil;
-import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 
 /**
  * Reads Litematica's embedded 2D metadata image off-thread without constructing block
@@ -32,7 +27,8 @@ import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
  */
 public final class SchematicThumbnailCache
 {
-    private static final int MAX_ENTRIES = 96;
+    private static final int MAX_ENTRIES = 256;
+    private static final int MAX_NO_THUMBNAIL = 512;
     private static final int MAX_UPLOADS_PER_WINDOW = 4;
     private static final long UPLOAD_WINDOW_NANOS = TimeUnit.MILLISECONDS.toNanos(8);
     private static final long BASE_STAT_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(3);
@@ -53,12 +49,36 @@ public final class SchematicThumbnailCache
         return thread;
     }, new ThreadPoolExecutor.AbortPolicy());
 
-    private static final Map<Path, Entry> ENTRIES = new LinkedHashMap<>(16, 0.75f, true);
+    private static final Map<Path, Entry> ENTRIES = new LinkedHashMap<>(32, 0.75f, true);
+    private static final Map<Path, MissingEntry> NO_THUMBNAIL = new LinkedHashMap<>(64, 0.75f, true);
     private static long uploadWindowStartNanos;
     private static int uploadsInWindow;
 
     private SchematicThumbnailCache()
     {
+    }
+
+    /**
+     * Draws an already-uploaded embedded 2D thumbnail if cached in memory, without kicking off
+     * any disk read or GZIP decompression.
+     */
+    public static boolean renderIfCached(Path path, int x, int y, int width, int height, float z)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        Entry entry = ENTRIES.get(path);
+
+        if (entry == null || entry.stale || entry.textureId == 0 || entry.imageWidth <= 0 || entry.imageHeight <= 0)
+        {
+            return false;
+        }
+
+        PreviewRenderUtils.blitTopOriginFitted(entry.textureId, entry.imageWidth, entry.imageHeight,
+                x, y, width, height, z);
+        return true;
     }
 
     public static boolean render(Path path, int x, int y, int width, int height, float z)
@@ -69,7 +89,27 @@ public final class SchematicThumbnailCache
             return false;
         }
 
-        Entry entry = getEntry(path);
+        long now = System.nanoTime();
+        MissingEntry missing = NO_THUMBNAIL.get(path);
+
+        if (missing != null)
+        {
+            if (missing.stale)
+            {
+                NO_THUMBNAIL.remove(path);
+            }
+            else
+            {
+                if (now - missing.lastStat >= missing.statIntervalNanos)
+                {
+                    scheduleMissingRevisionCheck(path, missing, now);
+                }
+
+                return false;
+            }
+        }
+
+        Entry entry = getEntry(path, now);
 
         if (entry == null)
         {
@@ -101,6 +141,9 @@ public final class SchematicThumbnailCache
 
             if (entry.pendingImage == null)
             {
+                // Move thumbnail-less schematics out of the texture LRU so they never evict real GPU textures.
+                ENTRIES.remove(path);
+                recordMissing(path, entry.revision, now);
                 return false;
             }
 
@@ -119,38 +162,13 @@ public final class SchematicThumbnailCache
             entry.pendingImage = null;
         }
 
-        int imageWidth = entry.imageWidth;
-        int imageHeight = entry.imageHeight;
-
-        if (imageWidth <= 0 || imageHeight <= 0)
+        if (entry.imageWidth <= 0 || entry.imageHeight <= 0)
         {
             return false;
         }
 
-        float scale = Math.min((float) width / imageWidth, (float) height / imageHeight);
-        int drawWidth = Math.max(1, Math.round(imageWidth * scale));
-        int drawHeight = Math.max(1, Math.round(imageHeight * scale));
-        int drawX = x + (width - drawWidth) / 2;
-        int drawY = y + (height - drawHeight) / 2;
-
-        GlStateManager.enableTexture2D();
-        GlStateManager.enableBlend();
-        GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-                                            GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
-        GlStateManager.color(1f, 1f, 1f, 1f);
-        GlStateManager.bindTexture(entry.textureId);
-
-        Tessellator tessellator = Tessellator.getInstance();
-        BufferBuilder buffer = tessellator.getBuffer();
-        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
-        buffer.pos(drawX, drawY + drawHeight, z).tex(0.0, 1.0).endVertex();
-        buffer.pos(drawX + drawWidth, drawY + drawHeight, z).tex(1.0, 1.0).endVertex();
-        buffer.pos(drawX + drawWidth, drawY, z).tex(1.0, 0.0).endVertex();
-        buffer.pos(drawX, drawY, z).tex(0.0, 0.0).endVertex();
-        tessellator.draw();
-
-        GlStateManager.disableBlend();
-        GlStateManager.resetColor();
+        PreviewRenderUtils.blitTopOriginFitted(entry.textureId, entry.imageWidth, entry.imageHeight,
+                x, y, width, height, z);
         return true;
     }
 
@@ -174,9 +192,8 @@ public final class SchematicThumbnailCache
     }
 
     @Nullable
-    private static Entry getEntry(Path path)
+    private static Entry getEntry(Path path, long now)
     {
-        long now = System.nanoTime();
         Entry entry = ENTRIES.get(path);
 
         if (entry != null)
@@ -208,6 +225,52 @@ public final class SchematicThumbnailCache
         {
             // Saturation is temporary. Leave the path uncached so it can retry.
             return null;
+        }
+    }
+
+    private static void recordMissing(Path path, @Nullable BasicFileAttributes revision, long now)
+    {
+        NO_THUMBNAIL.put(path, new MissingEntry(path, revision, now));
+
+        while (NO_THUMBNAIL.size() > MAX_NO_THUMBNAIL)
+        {
+            Iterator<Path> it = NO_THUMBNAIL.keySet().iterator();
+            it.next();
+            it.remove();
+        }
+    }
+
+    private static void scheduleMissingRevisionCheck(Path path, MissingEntry missing, long now)
+    {
+        if (missing.checking.compareAndSet(false, true) == false)
+        {
+            return;
+        }
+
+        missing.lastStat = now;
+        BasicFileAttributes expected = missing.revision;
+
+        try
+        {
+            STAT_EXECUTOR.execute(() -> {
+                try
+                {
+                    BasicFileAttributes current = SchematicFileRevision.read(path);
+
+                    if (SchematicFileRevision.sameRevision(expected, current) == false)
+                    {
+                        missing.stale = true;
+                    }
+                }
+                finally
+                {
+                    missing.checking.set(false);
+                }
+            });
+        }
+        catch (RejectedExecutionException e)
+        {
+            missing.checking.set(false);
         }
     }
 
@@ -248,6 +311,7 @@ public final class SchematicThumbnailCache
     public static void invalidate(Path path)
     {
         delete(ENTRIES.remove(path));
+        NO_THUMBNAIL.remove(path);
     }
 
     public static void close()
@@ -258,6 +322,7 @@ public final class SchematicThumbnailCache
         }
 
         ENTRIES.clear();
+        NO_THUMBNAIL.clear();
     }
 
     public static boolean hasEntries()
@@ -288,6 +353,23 @@ public final class SchematicThumbnailCache
                 TextureUtil.deleteTexture(entry.textureId);
                 entry.textureId = 0;
             }
+        }
+    }
+
+    private static final class MissingEntry
+    {
+        private final long statIntervalNanos;
+        private final AtomicBoolean checking = new AtomicBoolean();
+        @Nullable private final BasicFileAttributes revision;
+        private long lastStat;
+        private volatile boolean stale;
+
+        private MissingEntry(Path path, @Nullable BasicFileAttributes revision, long now)
+        {
+            this.revision = revision;
+            this.lastStat = now;
+            long jitter = (path.hashCode() & 0x7FFFFFFFL) % STAT_JITTER_MASK_NANOS;
+            this.statIntervalNanos = BASE_STAT_INTERVAL_NANOS + jitter;
         }
     }
 

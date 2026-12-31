@@ -8,7 +8,6 @@ import javax.annotation.Nullable;
 
 import org.lwjgl.opengl.GL11;
 
-import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -710,7 +709,7 @@ public class PreviewWidget extends InteractableWidget
 
     private void drawSceneToFbo(int width, int height, PreviewRenderer renderer)
     {
-        int scale = new ScaledResolution(this.mc).getScaleFactor();
+        int scale = PreviewRenderUtils.getGuiScaleFactor(this.mc);
         int texWidth = Math.max(1, width * scale);
         int texHeight = Math.max(1, height * scale);
 
@@ -743,10 +742,12 @@ public class PreviewWidget extends InteractableWidget
         boolean renderTileEntities = Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue();
         float effectiveBrightness = this.sidePanelWidget ? 15f : this.brightness;
         boolean effectiveGamma = this.sidePanelWidget == false && this.gammaOverride;
+        boolean interactiveMotion = this.dragging || (this.autoRotate && this.freecam == false &&
+                (this.gifExport == null || this.gifExport.isFinished()));
         int rendererId = System.identityHashCode(renderer);
         long signature = computeRenderSignature(texWidth, texHeight, fov, this.yRot, this.xRot,
                 renderDistance, renderTargetX, renderTargetY, renderTargetZ,
-                renderTileEntities, effectiveBrightness, effectiveGamma);
+                renderTileEntities, effectiveBrightness, effectiveGamma, interactiveMotion);
 
         if (this.fboRendered && this.lastRenderSignature == signature && this.lastRendererIdentity == rendererId)
         {
@@ -760,7 +761,7 @@ public class PreviewWidget extends InteractableWidget
             renderer.draw(texWidth, texHeight, fov, this.yRot, this.xRot, renderDistance,
                           renderTargetX, renderTargetY, renderTargetZ,
                           renderTileEntities, false,
-                          effectiveBrightness, effectiveGamma);
+                          effectiveBrightness, effectiveGamma, interactiveMotion);
             this.fboRendered = true;
             this.lastRenderSignature = signature;
             this.lastRendererIdentity = rendererId;
@@ -773,7 +774,8 @@ public class PreviewWidget extends InteractableWidget
 
     private static long computeRenderSignature(int texWidth, int texHeight, double fov, float yRot, float xRot,
                                                double distance, double targetX, double targetY, double targetZ,
-                                               boolean renderTileEntities, float brightness, boolean gammaOverride)
+                                               boolean renderTileEntities, float brightness, boolean gammaOverride,
+                                               boolean interactiveMotion)
     {
         long hash = 31L * texWidth + texHeight;
         hash = 31L * hash + Double.doubleToLongBits(fov);
@@ -785,7 +787,8 @@ public class PreviewWidget extends InteractableWidget
         hash = 31L * hash + Double.doubleToLongBits(targetZ);
         hash = 31L * hash + Float.floatToIntBits(brightness);
         hash = 31L * hash + (renderTileEntities ? 1L : 0L);
-        return 31L * hash + (gammaOverride ? 1L : 0L);
+        hash = 31L * hash + (gammaOverride ? 1L : 0L);
+        return 31L * hash + (interactiveMotion ? 1L : 0L);
     }
 
     private void renderOverlayButtons(int x, int y, ScreenContext ctx)

@@ -1,12 +1,15 @@
 package dev.froyln.schematicpreview.render;
 
+import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.IOException;
+import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -20,11 +23,12 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.texture.TextureUtil;
@@ -32,12 +36,14 @@ import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.util.math.Vec3d;
 
 import dev.froyln.schematicpreview.config.Configs;
+import dev.froyln.schematicpreview.gui.PreviewFullscreenScreen;
 import dev.froyln.schematicpreview.gui.SchematicThumbnailCache;
-import dev.froyln.schematicpreview.gui.SchematicThumbnailReader;
 import dev.froyln.schematicpreview.materials.SchematicFileRevision;
+import fi.dy.masa.litematica.gui.BaseSchematicBrowserScreen;
 import fi.dy.masa.litematica.schematic.ISchematic;
 import fi.dy.masa.litematica.schematic.ISchematicRegion;
 import fi.dy.masa.litematica.schematic.SchematicType;
+import fi.dy.masa.malilib.gui.BaseScreen;
 
 /**
  * Tiered owner of off-thread schematic loads, tessellated {@link PreviewRenderer}s, and cached
@@ -53,13 +59,16 @@ import fi.dy.masa.litematica.schematic.SchematicType;
  */
 public final class PreviewCache
 {
-    private static final int MAX_SMALL_PREVIEWS = 96;
+    private static final int MAX_SMALL_PREVIEWS = 256;
+    private static final int MAX_SKIPPED_PREVIEWS = 512;
+    private static final int MAX_DIRECTORY_PREVIEWS = 256;
     private static final int MAX_CACHED_SCHEMATICS = 16;
     private static final int MAX_CACHED_RENDERERS = 8;
     private static final int MAX_ENTRY_SCHEMATICS = 8;
     private static final int MAX_ENTRY_RENDERERS = 4;
-    private static final int SMALL_PREVIEW_MIN_PX = 96;
-    private static final int SMALL_PREVIEW_MAX_PX = 256;
+    private static final int SMALL_PREVIEW_SIZE_PX = 192;
+    private static final int MAX_DISK_UPLOADS_PER_WINDOW = 4;
+    private static final long DISK_UPLOAD_WINDOW_NANOS = TimeUnit.MILLISECONDS.toNanos(8);
 
     private static final long IDLE_CLOSE_DELAY_NANOS = TimeUnit.SECONDS.toNanos(20);
     private static final long STALE_INFLIGHT_NANOS = TimeUnit.SECONDS.toNanos(2);
@@ -68,9 +77,10 @@ public final class PreviewCache
 
     // Rolling nanosecond token bucket shared across all active tessellations so no frame stalls.
     private static final long TESSELLATE_BUCKET_CAPACITY_NANOS = 4_000_000L; // 4 ms max burst
+    private static final long TESSELLATE_BUCKET_MIN_DEBT_NANOS = -4_000_000L;
     private static final long ENTRY_TESSELLATE_MAX_NANOS = 2_000_000L;
     private static final long ENTRY_TESSELLATE_MIN_REMAINING_NANOS = 1_000_000L;
-    private static final long CAPTURE_COOLDOWN_NANOS = TimeUnit.MILLISECONDS.toNanos(8);
+    private static final long CAPTURE_COOLDOWN_NANOS = TimeUnit.MILLISECONDS.toNanos(25);
 
     private static final AtomicInteger ENTRY_THREAD_ID = new AtomicInteger(1);
 
@@ -103,17 +113,34 @@ public final class PreviewCache
 
     private static final Map<Path, EntryLoad> ENTRY_SCHEMATICS = new LinkedHashMap<>(32, 0.75f, true);
     private static final Map<Path, EntryRenderer> ENTRY_RENDERERS = new LinkedHashMap<>(8, 0.75f, true);
-    private static final Map<Path, SmallPreview> SMALL_PREVIEWS = new LinkedHashMap<>(32, 0.75f, true);
+    private static final Map<Path, SmallPreview> SMALL_PREVIEWS = new LinkedHashMap<>(64, 0.75f, true);
+    private static final Map<Path, SkippedPreview> SMALL_PREVIEW_SKIPPED = new LinkedHashMap<>(64, 0.75f, true);
+    private static final Map<Path, DiskLoad> SMALL_PREVIEW_DISK_LOADS = new LinkedHashMap<>(32, 0.75f, true);
 
     // Directory -> its first schematic file; updated asynchronously off the render thread.
     private static final Map<Path, DirectoryPreview> FIRST_SCHEMATICS = new ConcurrentHashMap<>();
 
+    private static final IntBuffer SMALL_CAPTURE_VIEWPORT = BufferUtils.createIntBuffer(16);
+    private static final IntBuffer SMALL_CAPTURE_SCISSOR = BufferUtils.createIntBuffer(16);
+
     @Nullable private static Framebuffer smallPreviewScratchFbo;
+    @Nullable private static IntBuffer smallPreviewPixels;
     private static long tessellateBucketNanos = TESSELLATE_BUCKET_CAPACITY_NANOS;
     private static long lastBucketRefillNanos = System.nanoTime();
     private static long lastSmallCaptureNanos;
+    private static long diskUploadWindowStartNanos;
+    private static int diskUploadsInWindow;
     private static long lastScreenOpenNanos = System.nanoTime();
     private static boolean hadWorld;
+    private static boolean resourceSignatureValid;
+    private static long cachedResourceSignature;
+
+    public enum SmallPreviewState
+    {
+        RENDERED,
+        LOADING,
+        UNAVAILABLE
+    }
 
     private PreviewCache()
     {
@@ -177,6 +204,70 @@ public final class PreviewCache
     public static CompletableFuture<ISchematic> getSchematic(Path file)
     {
         return getLoadedSchematic(file).thenApply(loaded -> loaded != null ? loaded.schematic : null);
+    }
+
+    /**
+     * Returns an already-loaded {@link ISchematic} from memory if its disk revision still matches,
+     * avoiding redundant synchronous disk parses when Litematica rebuilds its info panel cache.
+     */
+    @Nullable
+    public static ISchematic getFreshCachedSchematic(Path file)
+    {
+        CachedSchematic entry = SCHEMATICS.get(file);
+
+        if (entry != null)
+        {
+            if (entry.stale)
+            {
+                removePriorityEntry(file);
+            }
+            else if (entry.future.isDone())
+            {
+                LoadedSchematic loaded = null;
+
+                try
+                {
+                    loaded = entry.future.getNow(null);
+                }
+                catch (RuntimeException ignored)
+                {
+                }
+
+                if (loaded != null && loaded.schematic != null)
+                {
+                    BasicFileAttributes expected = entry.expectedRevision != null ? entry.expectedRevision : loaded.revision;
+
+                    if (SchematicFileRevision.matches(file, expected))
+                    {
+                        return loaded.schematic;
+                    }
+
+                    removePriorityEntry(file);
+                }
+            }
+        }
+
+        EntryLoad entryLoad = ENTRY_SCHEMATICS.get(file);
+
+        if (entryLoad != null && entryLoad.future.isDone())
+        {
+            LoadedSchematic loaded = null;
+
+            try
+            {
+                loaded = entryLoad.future.getNow(null);
+            }
+            catch (RuntimeException ignored)
+            {
+            }
+
+            if (loaded != null && loaded.schematic != null && SchematicFileRevision.matches(file, loaded.revision))
+            {
+                return loaded.schematic;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -299,27 +390,29 @@ public final class PreviewCache
             return LoadedSchematic.INVALID;
         }
 
-        if (enforceEntryLimits)
+        long maxVolume = enforceEntryLimits ? Configs.Preview.PREVIEW_MAX_VOLUME.getIntegerValue() : -1L;
+        CheckedNbtReader.ReadResult nbtResult = CheckedNbtReader.read(file, maxVolume, cancelled);
+
+        if (nbtResult.tooLarge)
         {
-            long maxVolume = Configs.Preview.PREVIEW_MAX_VOLUME.getIntegerValue();
-
-            if (file.toString().toLowerCase(Locale.ROOT).endsWith(".litematic") &&
-                SchematicThumbnailReader.exceedsLitematicVolume(file, maxVolume, cancelled))
-            {
-                return new LoadedSchematic(null, revision, Long.MAX_VALUE, true);
-            }
-
-            if (cancelled.getAsBoolean())
-            {
-                return LoadedSchematic.INVALID;
-            }
+            return new LoadedSchematic(null, revision, Long.MAX_VALUE, true);
         }
 
-        ISchematic schematic = SchematicType.tryCreateSchematicFrom(file);
+        if (nbtResult.root == null || cancelled.getAsBoolean())
+        {
+            return new LoadedSchematic(null, revision, 0L, false);
+        }
+
+        ISchematic schematic = SchematicType.tryCreateSchematicFrom(file, nbtResult.root);
 
         if (schematic == null || cancelled.getAsBoolean())
         {
             return new LoadedSchematic(null, revision, 0L, false);
+        }
+
+        if (SchematicFileRevision.matches(file, revision))
+        {
+            SchematicFileRevision.remember(schematic, revision);
         }
 
         if (enforceEntryLimits && exceedsEntryVolume(schematic))
@@ -365,8 +458,8 @@ public final class PreviewCache
         long budget = Math.max(1_000_000L, tessellateBucketNanos);
         long start = System.nanoTime();
         boolean done = renderer.tick(budget);
-        long spent = Math.max(0L, System.nanoTime() - start);
-        tessellateBucketNanos = Math.max(0L, tessellateBucketNanos - spent);
+        long after = System.nanoTime();
+        consumeTessellationBudget(after - start, after);
         return done;
     }
 
@@ -378,31 +471,41 @@ public final class PreviewCache
         if (elapsed > 0L)
         {
             lastBucketRefillNanos = now;
-            // Refill at 25% of elapsed wall-clock time so tessellation stays smooth at any FPS.
+            // Refill at 25% of elapsed idle wall-clock time so tessellation stays smooth at any FPS.
             long refill = Math.min(TESSELLATE_BUCKET_CAPACITY_NANOS, elapsed / 4L);
             tessellateBucketNanos = Math.min(TESSELLATE_BUCKET_CAPACITY_NANOS, tessellateBucketNanos + refill);
         }
     }
 
+    private static void consumeTessellationBudget(long spentNanos, long afterNanos)
+    {
+        tessellateBucketNanos = Math.max(TESSELLATE_BUCKET_MIN_DEBT_NANOS,
+                tessellateBucketNanos - Math.max(0L, spentNanos));
+
+        // Advance the refill watermark past the work we just executed so stall time inside
+        // tessellation, VBO upload, or FBO capture is never credited back mid-frame.
+        if (afterNanos > lastBucketRefillNanos)
+        {
+            lastBucketRefillNanos = afterNanos;
+        }
+    }
+
     /**
-     * Draws a cached fixed-angle 2D texture rendered from the 3D schematic. While loading or
-     * tessellating, returns {@code false} so the caller keeps displaying the 2D embedded
-     * thumbnail or fallback icon instead of an empty black box.
+     * Draws a cached canonical-square 2D texture rendered from the 3D schematic (backed by the
+     * on-disk PNG cache). Returns {@link SmallPreviewState#RENDERED} when drawn,
+     * {@link SmallPreviewState#LOADING} while async disk/3D work is in flight, or
+     * {@link SmallPreviewState#UNAVAILABLE} when the schematic exceeds entry limits or is invalid.
      */
-    public static boolean renderSmallPreview(Path file, int x, int y, int width, int height, float z)
+    public static SmallPreviewState renderSmallPreview(Path file, int x, int y, int width, int height, float z)
     {
         if (width <= 0 || height <= 0 || OpenGlHelper.isFramebufferEnabled() == false)
         {
-            return false;
+            return SmallPreviewState.UNAVAILABLE;
         }
 
-        int scale = new ScaledResolution(Minecraft.getMinecraft()).getScaleFactor();
-        int pixelWidth = Math.max(1, width * scale);
-        int pixelHeight = Math.max(1, height * scale);
-        int[] desiredDims = computeSmallPreviewDimensions(pixelWidth, pixelHeight);
-        int aspectBucket = (int) Math.round(((double) width / height) * 10.0);
-        long renderSig = smallPreviewRenderSignature(aspectBucket);
+        long renderSig = smallPreviewRenderSignature();
         long limitSig = smallPreviewLimitSignature();
+        long resourceSig = getResourceSignature();
         long now = System.nanoTime();
 
         SmallPreview preview = SMALL_PREVIEWS.get(file);
@@ -414,80 +517,162 @@ public final class PreviewCache
                 removeSmallPreview(file);
                 preview = null;
             }
-            else if (preview.rendered)
+            else
             {
                 if (now - preview.lastStat >= preview.statIntervalNanos)
                 {
                     scheduleSmallPreviewRevisionCheck(file, preview, now);
                 }
 
-                if (preview.tooLarge || preview.invalid)
+                if (preview.textureId != 0 &&
+                    preview.renderSignature == renderSig &&
+                    preview.resourceSignature == resourceSig)
                 {
-                    if (preview.limitSignature == limitSig)
-                    {
-                        return false;
-                    }
-
-                    removeSmallPreview(file);
-                    preview = null;
-                }
-                else if (preview.textureId != 0 &&
-                         preview.renderSignature == renderSig &&
-                         desiredDims[0] <= preview.texWidth * 3 / 2 &&
-                         desiredDims[1] <= preview.texHeight * 3 / 2)
-                {
-                    PreviewRenderUtils.blitTexture(preview.textureId, x, y, width, height, z);
-                    return true;
+                    PreviewRenderUtils.blitTopOriginFitted(preview.textureId, preview.texWidth, preview.texHeight,
+                            x, y, width, height, z);
+                    return SmallPreviewState.RENDERED;
                 }
             }
         }
 
-        // Not rendered yet (or needs re-render for new angle/aspect/resolution).
+        SkippedPreview skipped = SMALL_PREVIEW_SKIPPED.get(file);
+
+        if (skipped != null)
+        {
+            if (skipped.stale)
+            {
+                SMALL_PREVIEW_SKIPPED.remove(file);
+                skipped = null;
+            }
+            else
+            {
+                if (now - skipped.lastStat >= skipped.statIntervalNanos)
+                {
+                    scheduleSkippedRevisionCheck(file, skipped, now);
+                }
+
+                if (skipped.limitSignature == limitSig)
+                {
+                    return SmallPreviewState.UNAVAILABLE;
+                }
+
+                SMALL_PREVIEW_SKIPPED.remove(file);
+                skipped = null;
+            }
+        }
+
+        // Step 1: check persistent on-disk PNG cache before parsing/tessellating the schematic.
+        DiskLoad diskLoad = SMALL_PREVIEW_DISK_LOADS.get(file);
+
+        if (diskLoad != null && (diskLoad.renderSignature != renderSig || diskLoad.resourceSignature != resourceSig))
+        {
+            diskLoad.future.cancel(false);
+            SMALL_PREVIEW_DISK_LOADS.remove(file);
+            diskLoad = null;
+        }
+
+        if (diskLoad == null)
+        {
+            CompletableFuture<SmallPreviewDiskCache.DiskLoadResult> diskFuture =
+                    SmallPreviewDiskCache.loadAsync(file, renderSig, resourceSig);
+
+            if (diskFuture == null)
+            {
+                return blitExistingOrLoading(preview, x, y, width, height, z);
+            }
+
+            diskLoad = new DiskLoad(diskFuture, renderSig, resourceSig, now);
+            SMALL_PREVIEW_DISK_LOADS.put(file, diskLoad);
+            pruneStaleDiskLoads(now);
+            return blitExistingOrLoading(preview, x, y, width, height, z);
+        }
+
+        diskLoad.lastTouchedNanos = now;
+
+        if (diskLoad.missed == false)
+        {
+            if (diskLoad.future.isDone() == false)
+            {
+                return blitExistingOrLoading(preview, x, y, width, height, z);
+            }
+
+            SmallPreviewDiskCache.DiskLoadResult diskResult = SmallPreviewDiskCache.DiskLoadResult.MISS;
+
+            try
+            {
+                diskResult = diskLoad.future.getNow(SmallPreviewDiskCache.DiskLoadResult.MISS);
+            }
+            catch (RuntimeException ignored)
+            {
+            }
+
+            if (diskResult != null && diskResult.image != null)
+            {
+                if (tryAcquireDiskUploadSlot() == false)
+                {
+                    return blitExistingOrLoading(preview, x, y, width, height, z);
+                }
+
+                SmallPreview target = preview != null ? preview : createSmallPreview(file, now);
+                uploadSmallPreviewImage(target, diskResult.image);
+                target.revision = diskResult.revision;
+                target.renderSignature = renderSig;
+                target.resourceSignature = resourceSig;
+                target.lastStat = now;
+                target.stale = false;
+                SMALL_PREVIEW_DISK_LOADS.remove(file);
+
+                if (target.textureId != 0)
+                {
+                    PreviewRenderUtils.blitTopOriginFitted(target.textureId, target.texWidth, target.texHeight,
+                            x, y, width, height, z);
+                    return SmallPreviewState.RENDERED;
+                }
+            }
+
+            diskLoad.missed = true;
+        }
+
+        // Step 2: disk cache miss — parse off-thread, tessellate incrementally, capture, and persist to disk.
         CompletableFuture<LoadedSchematic> future = getEntrySchematic(file, now);
 
         if (future == null || future.isDone() == false)
         {
-            return preview != null && preview.textureId != 0
-                    ? blitExisting(preview, x, y, width, height, z)
-                    : false;
+            return blitExistingOrLoading(preview, x, y, width, height, z);
         }
 
-        LoadedSchematic loaded = future.getNow(LoadedSchematic.INVALID);
+        LoadedSchematic loaded = LoadedSchematic.INVALID;
+
+        try
+        {
+            loaded = future.getNow(LoadedSchematic.INVALID);
+        }
+        catch (RuntimeException ignored)
+        {
+        }
 
         if (loaded == null || loaded.schematic == null)
         {
-            SmallPreview marker = preview != null ? preview : createSmallPreview(file, now);
-            marker.rendered = true;
-            marker.tooLarge = loaded != null && loaded.tooLarge;
-            marker.invalid = marker.tooLarge == false;
-            marker.revision = loaded != null ? loaded.revision : null;
-            marker.limitSignature = limitSig;
-            marker.lastStat = now;
+            recordSkippedPreview(file, loaded != null ? loaded.revision : null, limitSig, now);
+            SMALL_PREVIEW_DISK_LOADS.remove(file);
             releaseEntryWork(file);
-            return false;
+            return SmallPreviewState.UNAVAILABLE;
         }
 
         if (exceedsEntryVolume(loaded.schematic) ||
             loaded.blockCount > Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue())
         {
-            SmallPreview marker = preview != null ? preview : createSmallPreview(file, now);
-            marker.rendered = true;
-            marker.tooLarge = true;
-            marker.invalid = false;
-            marker.revision = loaded.revision;
-            marker.limitSignature = limitSig;
-            marker.lastStat = now;
+            recordSkippedPreview(file, loaded.revision, limitSig, now);
+            SMALL_PREVIEW_DISK_LOADS.remove(file);
             releaseEntryWork(file);
-            return false;
+            return SmallPreviewState.UNAVAILABLE;
         }
 
         PreviewRenderer renderer = getEntryRenderer(file, loaded.schematic, now);
 
         if (renderer == null)
         {
-            return preview != null && preview.textureId != 0
-                    ? blitExisting(preview, x, y, width, height, z)
-                    : false;
+            return blitExistingOrLoading(preview, x, y, width, height, z);
         }
 
         if (renderer.isTessellationDone() == false)
@@ -499,112 +684,212 @@ public final class PreviewCache
                 long budget = Math.min(ENTRY_TESSELLATE_MAX_NANOS, tessellateBucketNanos);
                 long start = System.nanoTime();
                 renderer.tick(budget);
-                long spent = Math.max(0L, System.nanoTime() - start);
-                tessellateBucketNanos = Math.max(0L, tessellateBucketNanos - spent);
+                long after = System.nanoTime();
+                consumeTessellationBudget(after - start, after);
             }
 
-            if (renderer.isTessellationDone() == false)
-            {
-                return preview != null && preview.textureId != 0
-                        ? blitExisting(preview, x, y, width, height, z)
-                        : false;
-            }
+            // Defer FBO capture to a subsequent frame even if tessellation just finished,
+            // so upload and GPU capture never stack into the same frame.
+            return blitExistingOrLoading(preview, x, y, width, height, z);
         }
 
-        // Throttle GPU scratch captures to at most one per frame window so tiles don't spike together.
-        if (now - lastSmallCaptureNanos < CAPTURE_COOLDOWN_NANOS)
+        // Throttle GPU scratch captures and skip when the frame budget is in debt from an earlier stall.
+        refillTessellationBucket();
+
+        if (now - lastSmallCaptureNanos < CAPTURE_COOLDOWN_NANOS || tessellateBucketNanos < 0L)
         {
-            return preview != null && preview.textureId != 0
-                    ? blitExisting(preview, x, y, width, height, z)
-                    : false;
+            return blitExistingOrLoading(preview, x, y, width, height, z);
         }
 
-        lastSmallCaptureNanos = now;
+        long captureStart = System.nanoTime();
+        BufferedImage captured = captureSmallPreviewImage(renderer);
+        long afterCapture = System.nanoTime();
+        lastSmallCaptureNanos = afterCapture;
+        consumeTessellationBudget(afterCapture - captureStart, afterCapture);
 
-        int renderWidth = desiredDims[0];
-        int renderHeight = desiredDims[1];
+        SMALL_PREVIEW_DISK_LOADS.remove(file);
+        // Free heavy VBOs and ISchematic immediately once the 2D entry image is captured.
+        releaseEntryWork(file);
+
+        if (captured == null)
+        {
+            return SmallPreviewState.UNAVAILABLE;
+        }
 
         SmallPreview target = preview != null ? preview : createSmallPreview(file, now);
-        captureSmallPreviewTexture(target, renderer, renderWidth, renderHeight, (double) width / height);
-        target.rendered = true;
-        target.tooLarge = false;
-        target.invalid = false;
+        uploadSmallPreviewImage(target, captured);
         target.revision = loaded.revision;
         target.renderSignature = renderSig;
-        target.limitSignature = limitSig;
+        target.resourceSignature = resourceSig;
         target.lastStat = now;
+        target.stale = false;
 
-        // Free heavy VBOs and ISchematic immediately once the 2D entry texture is captured.
-        releaseEntryWork(file);
+        SmallPreviewDiskCache.saveAsync(file, captured, loaded.revision, renderSig, resourceSig);
 
         if (target.textureId != 0)
         {
-            PreviewRenderUtils.blitTexture(target.textureId, x, y, width, height, z);
-            return true;
+            PreviewRenderUtils.blitTopOriginFitted(target.textureId, target.texWidth, target.texHeight,
+                    x, y, width, height, z);
+            return SmallPreviewState.RENDERED;
         }
 
-        return false;
+        return SmallPreviewState.UNAVAILABLE;
     }
 
-    private static boolean blitExisting(SmallPreview preview, int x, int y, int width, int height, float z)
+    private static SmallPreviewState blitExistingOrLoading(@Nullable SmallPreview preview, int x, int y, int width, int height, float z)
     {
-        PreviewRenderUtils.blitTexture(preview.textureId, x, y, width, height, z);
+        if (preview != null && preview.textureId != 0)
+        {
+            PreviewRenderUtils.blitTopOriginFitted(preview.textureId, preview.texWidth, preview.texHeight,
+                    x, y, width, height, z);
+            return SmallPreviewState.RENDERED;
+        }
+
+        return SmallPreviewState.LOADING;
+    }
+
+    private static boolean tryAcquireDiskUploadSlot()
+    {
+        long now = System.nanoTime();
+
+        if (now - diskUploadWindowStartNanos >= DISK_UPLOAD_WINDOW_NANOS)
+        {
+            diskUploadWindowStartNanos = now;
+            diskUploadsInWindow = 0;
+        }
+
+        if (diskUploadsInWindow >= MAX_DISK_UPLOADS_PER_WINDOW)
+        {
+            return false;
+        }
+
+        ++diskUploadsInWindow;
         return true;
     }
 
-    private static int[] computeSmallPreviewDimensions(int pixelWidth, int pixelHeight)
+    private static void uploadSmallPreviewImage(SmallPreview target, BufferedImage image)
     {
-        double aspect = Math.max(0.25, Math.min(4.0, (double) pixelWidth / Math.max(1, pixelHeight)));
-        int w = Math.max(SMALL_PREVIEW_MIN_PX, Math.min(SMALL_PREVIEW_MAX_PX, pixelWidth));
-        int h = Math.max(SMALL_PREVIEW_MIN_PX, Math.min(SMALL_PREVIEW_MAX_PX, pixelHeight));
-
-        if (aspect >= 1.0)
+        if (target.textureId == 0)
         {
-            h = Math.max(32, Math.min(SMALL_PREVIEW_MAX_PX, (int) Math.round(w / aspect)));
-        }
-        else
-        {
-            w = Math.max(32, Math.min(SMALL_PREVIEW_MAX_PX, (int) Math.round(h * aspect)));
+            target.textureId = TextureUtil.glGenTextures();
         }
 
-        return new int[] { w, h };
+        TextureUtil.uploadTextureImageAllocate(target.textureId, image, false, true);
+        GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        GlStateManager.bindTexture(target.textureId);
+        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        target.texWidth = image.getWidth();
+        target.texHeight = image.getHeight();
     }
 
-    private static void captureSmallPreviewTexture(SmallPreview target, PreviewRenderer renderer,
-                                                   int renderWidth, int renderHeight, double widgetAspect)
+    @Nullable
+    private static BufferedImage captureSmallPreviewImage(PreviewRenderer renderer)
     {
-        Framebuffer scratch = getSmallPreviewScratchFbo();
-        scratch.bindFramebuffer(true);
+        SMALL_CAPTURE_VIEWPORT.clear();
+        SMALL_CAPTURE_SCISSOR.clear();
+        GL11.glGetInteger(GL11.GL_VIEWPORT, SMALL_CAPTURE_VIEWPORT);
+        GL11.glGetInteger(GL11.GL_SCISSOR_BOX, SMALL_CAPTURE_SCISSOR);
+        int vpX = SMALL_CAPTURE_VIEWPORT.get(0);
+        int vpY = SMALL_CAPTURE_VIEWPORT.get(1);
+        int vpW = SMALL_CAPTURE_VIEWPORT.get(2);
+        int vpH = SMALL_CAPTURE_VIEWPORT.get(3);
+        int scX = SMALL_CAPTURE_SCISSOR.get(0);
+        int scY = SMALL_CAPTURE_SCISSOR.get(1);
+        int scW = SMALL_CAPTURE_SCISSOR.get(2);
+        int scH = SMALL_CAPTURE_SCISSOR.get(3);
+        boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        int packAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
+        int packRowLength = GL11.glGetInteger(GL11.GL_PACK_ROW_LENGTH);
+        int packSkipRows = GL11.glGetInteger(GL11.GL_PACK_SKIP_ROWS);
+        int packSkipPixels = GL11.glGetInteger(GL11.GL_PACK_SKIP_PIXELS);
+        GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
         try
         {
+            Framebuffer scratch = getSmallPreviewScratchFbo();
+            scratch.bindFramebuffer(true);
+
             Vec3d center = renderer.getCenter();
             double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
-            renderer.draw(renderWidth, renderHeight, fov,
+            renderer.draw(SMALL_PREVIEW_SIZE_PX, SMALL_PREVIEW_SIZE_PX, fov,
                     (float) Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue(),
                     (float) Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue(),
-                    renderer.getDefaultDistance(fov, widgetAspect),
+                    renderer.getDefaultDistance(fov, 1.0),
                     center.x, center.y, center.z,
-                    Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false);
+                    Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), true);
 
-            if (target.textureId == 0)
+            GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, 0);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, 0);
+            GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+            GlStateManager.bindTexture(scratch.framebufferTexture);
+
+            int pixelCount = SMALL_PREVIEW_SIZE_PX * SMALL_PREVIEW_SIZE_PX;
+
+            if (smallPreviewPixels == null || smallPreviewPixels.capacity() < pixelCount)
             {
-                target.textureId = TextureUtil.glGenTextures();
+                smallPreviewPixels = BufferUtils.createIntBuffer(pixelCount);
             }
 
-            GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
-            GlStateManager.bindTexture(target.textureId);
-            GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-            GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-            GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 0, 0, renderWidth, renderHeight, 0);
-            target.texWidth = renderWidth;
-            target.texHeight = renderHeight;
+            smallPreviewPixels.clear();
+            GlStateManager.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA,
+                    GL12.GL_UNSIGNED_INT_8_8_8_8_REV, smallPreviewPixels);
+
+            BufferedImage image = new BufferedImage(SMALL_PREVIEW_SIZE_PX, SMALL_PREVIEW_SIZE_PX, BufferedImage.TYPE_INT_ARGB);
+            int[] dstPixels = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
+
+            for (int row = 0; row < SMALL_PREVIEW_SIZE_PX; ++row)
+            {
+                int srcRowBase = (SMALL_PREVIEW_SIZE_PX - 1 - row) * SMALL_PREVIEW_SIZE_PX;
+                int dstRowBase = row * SMALL_PREVIEW_SIZE_PX;
+
+                for (int col = 0; col < SMALL_PREVIEW_SIZE_PX; ++col)
+                {
+                    int p = smallPreviewPixels.get(srcRowBase + col);
+                    int a = (p >>> 24) & 0xFF;
+
+                    if (a == 0)
+                    {
+                        dstPixels[dstRowBase + col] = 0;
+                    }
+                    else if (a == 255)
+                    {
+                        dstPixels[dstRowBase + col] = p;
+                    }
+                    else
+                    {
+                        int r = Math.min(255, (((p >>> 16) & 0xFF) * 255 + (a >> 1)) / a);
+                        int g = Math.min(255, (((p >>> 8) & 0xFF) * 255 + (a >> 1)) / a);
+                        int b = Math.min(255, ((p & 0xFF) * 255 + (a >> 1)) / a);
+                        dstPixels[dstRowBase + col] = (a << 24) | (r << 16) | (g << 8) | b;
+                    }
+                }
+            }
+
+            return image;
         }
         finally
         {
+            GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, packAlignment);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, packRowLength);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, packSkipRows);
+            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, packSkipPixels);
             Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+            GL11.glViewport(vpX, vpY, vpW, vpH);
+            GL11.glScissor(scX, scY, scW, scH);
+
+            if (scissorEnabled)
+            {
+                GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            }
+            else
+            {
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            }
         }
     }
 
@@ -612,7 +897,7 @@ public final class PreviewCache
     {
         if (smallPreviewScratchFbo == null)
         {
-            smallPreviewScratchFbo = new Framebuffer(SMALL_PREVIEW_MAX_PX, SMALL_PREVIEW_MAX_PX, true);
+            smallPreviewScratchFbo = new Framebuffer(SMALL_PREVIEW_SIZE_PX, SMALL_PREVIEW_SIZE_PX, true);
             smallPreviewScratchFbo.setFramebufferFilter(GL11.GL_NEAREST);
         }
 
@@ -747,9 +1032,21 @@ public final class PreviewCache
         return preview;
     }
 
-    private static long smallPreviewRenderSignature(int aspectBucket)
+    private static void recordSkippedPreview(Path file, @Nullable BasicFileAttributes revision, long limitSig, long now)
     {
-        long hash = aspectBucket;
+        SMALL_PREVIEW_SKIPPED.put(file, new SkippedPreview(file, revision, limitSig, now));
+
+        while (SMALL_PREVIEW_SKIPPED.size() > MAX_SKIPPED_PREVIEWS)
+        {
+            Iterator<Path> iterator = SMALL_PREVIEW_SKIPPED.keySet().iterator();
+            iterator.next();
+            iterator.remove();
+        }
+    }
+
+    private static long smallPreviewRenderSignature()
+    {
+        long hash = SMALL_PREVIEW_SIZE_PX;
         hash = 31L * hash + Double.doubleToLongBits(Configs.Preview.PREVIEW_FOV.getDoubleValue());
         hash = 31L * hash + Double.doubleToLongBits(Configs.Preview.PREVIEW_ROTATION_Y.getDoubleValue());
         hash = 31L * hash + Double.doubleToLongBits(Configs.Preview.PREVIEW_ROTATION_X.getDoubleValue());
@@ -762,6 +1059,43 @@ public final class PreviewCache
         return 31L * hash + Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue();
     }
 
+    private static long getResourceSignature()
+    {
+        if (resourceSignatureValid == false)
+        {
+            cachedResourceSignature = computeResourceSignature();
+            resourceSignatureValid = true;
+        }
+
+        return cachedResourceSignature;
+    }
+
+    private static long computeResourceSignature()
+    {
+        Minecraft mc = Minecraft.getMinecraft();
+        long hash = 17L;
+        List<String> packs = mc.gameSettings != null ? mc.gameSettings.resourcePacks : null;
+        File packDir = mc.getResourcePackRepository() != null
+                ? mc.getResourcePackRepository().getDirResourcepacks()
+                : null;
+
+        if (packs != null)
+        {
+            for (String pack : packs)
+            {
+                hash = 31L * hash + pack.hashCode();
+
+                if (packDir != null)
+                {
+                    File packFile = new File(packDir, pack);
+                    hash = 31L * hash + packFile.lastModified();
+                }
+            }
+        }
+
+        return hash;
+    }
+
     private static void scheduleSchematicRevisionCheck(Path file, CachedSchematic entry, long now)
     {
         if (entry.checking.compareAndSet(false, true) == false)
@@ -770,8 +1104,16 @@ public final class PreviewCache
         }
 
         entry.lastStat = now;
-        LoadedSchematic loaded = entry.future.getNow(null);
-        BasicFileAttributes expected = loaded != null ? loaded.revision : null;
+        BasicFileAttributes expected = entry.expectedRevision;
+
+        if (expected == null)
+        {
+            LoadedSchematic loaded = entry.future.getNow(null);
+            expected = loaded != null ? loaded.revision : null;
+            entry.expectedRevision = expected;
+        }
+
+        final BasicFileAttributes expectedRev = expected;
 
         try
         {
@@ -780,7 +1122,7 @@ public final class PreviewCache
                 {
                     BasicFileAttributes current = SchematicFileRevision.read(file);
 
-                    if (SchematicFileRevision.sameRevision(expected, current) == false)
+                    if (SchematicFileRevision.sameRevision(expectedRev, current) == false)
                     {
                         entry.stale = true;
                     }
@@ -805,7 +1147,7 @@ public final class PreviewCache
         }
 
         preview.lastStat = now;
-        BasicFileAttributes expected = preview.revision;
+        final BasicFileAttributes expected = preview.revision;
 
         try
         {
@@ -828,6 +1170,61 @@ public final class PreviewCache
         catch (RejectedExecutionException e)
         {
             preview.checking.set(false);
+        }
+    }
+
+    private static void scheduleSkippedRevisionCheck(Path file, SkippedPreview skipped, long now)
+    {
+        if (skipped.checking.compareAndSet(false, true) == false)
+        {
+            return;
+        }
+
+        skipped.lastStat = now;
+        final BasicFileAttributes expected = skipped.revision;
+
+        try
+        {
+            IO_EXECUTOR.execute(() -> {
+                try
+                {
+                    BasicFileAttributes current = SchematicFileRevision.read(file);
+
+                    if (SchematicFileRevision.sameRevision(expected, current) == false)
+                    {
+                        skipped.stale = true;
+                    }
+                }
+                finally
+                {
+                    skipped.checking.set(false);
+                }
+            });
+        }
+        catch (RejectedExecutionException e)
+        {
+            skipped.checking.set(false);
+        }
+    }
+
+    private static void pruneStaleDiskLoads(long now)
+    {
+        if (SMALL_PREVIEW_DISK_LOADS.size() <= 32)
+        {
+            return;
+        }
+
+        Iterator<Map.Entry<Path, DiskLoad>> iterator = SMALL_PREVIEW_DISK_LOADS.entrySet().iterator();
+
+        while (iterator.hasNext())
+        {
+            Map.Entry<Path, DiskLoad> entry = iterator.next();
+
+            if (now - entry.getValue().lastTouchedNanos >= STALE_INFLIGHT_NANOS)
+            {
+                entry.getValue().future.cancel(false);
+                iterator.remove();
+            }
         }
     }
 
@@ -925,6 +1322,14 @@ public final class PreviewCache
             preview.close();
         }
 
+        SMALL_PREVIEW_SKIPPED.remove(file);
+        DiskLoad diskLoad = SMALL_PREVIEW_DISK_LOADS.remove(file);
+
+        if (diskLoad != null)
+        {
+            diskLoad.future.cancel(false);
+        }
+
         releaseEntryWork(file);
     }
 
@@ -964,6 +1369,7 @@ public final class PreviewCache
         private final long statIntervalNanos;
         @Nullable private final ISchematic sourceSchematic;
         private final AtomicBoolean checking = new AtomicBoolean();
+        @Nullable private volatile BasicFileAttributes expectedRevision;
         private long lastStat;
         private volatile boolean stale;
 
@@ -984,10 +1390,7 @@ public final class PreviewCache
         private int texWidth;
         private int texHeight;
         private long renderSignature;
-        private long limitSignature;
-        private boolean rendered;
-        private boolean tooLarge;
-        private boolean invalid;
+        private long resourceSignature;
         @Nullable private BasicFileAttributes revision;
         private long lastStat;
         private volatile boolean stale;
@@ -1008,6 +1411,42 @@ public final class PreviewCache
         }
     }
 
+    private static final class SkippedPreview
+    {
+        private final long statIntervalNanos;
+        private final AtomicBoolean checking = new AtomicBoolean();
+        private final long limitSignature;
+        @Nullable private BasicFileAttributes revision;
+        private long lastStat;
+        private volatile boolean stale;
+
+        private SkippedPreview(Path path, @Nullable BasicFileAttributes revision, long limitSignature, long now)
+        {
+            this.revision = revision;
+            this.limitSignature = limitSignature;
+            this.lastStat = now;
+            this.statIntervalNanos = computeStatInterval(path);
+        }
+    }
+
+    private static final class DiskLoad
+    {
+        private final CompletableFuture<SmallPreviewDiskCache.DiskLoadResult> future;
+        private final long renderSignature;
+        private final long resourceSignature;
+        private long lastTouchedNanos;
+        private boolean missed;
+
+        private DiskLoad(CompletableFuture<SmallPreviewDiskCache.DiskLoadResult> future,
+                         long renderSignature, long resourceSignature, long now)
+        {
+            this.future = future;
+            this.renderSignature = renderSignature;
+            this.resourceSignature = resourceSignature;
+            this.lastTouchedNanos = now;
+        }
+    }
+
     /**
      * First regular file in {@code directory} (sorted by path) accepted by {@code filter}, or
      * {@code null}. Scans directories asynchronously off the render thread and returns the last
@@ -1021,6 +1460,11 @@ public final class PreviewCache
 
         if (cached == null)
         {
+            if (FIRST_SCHEMATICS.size() >= MAX_DIRECTORY_PREVIEWS)
+            {
+                pruneDirectoryPreviews();
+            }
+
             cached = new DirectoryPreview(directory, filter);
             FIRST_SCHEMATICS.put(directory, cached);
         }
@@ -1035,6 +1479,18 @@ public final class PreviewCache
         }
 
         return filterChanged ? null : cached.file;
+    }
+
+    private static void pruneDirectoryPreviews()
+    {
+        Iterator<Path> iterator = FIRST_SCHEMATICS.keySet().iterator();
+        int toDrop = Math.max(1, FIRST_SCHEMATICS.size() - MAX_DIRECTORY_PREVIEWS / 2);
+
+        while (iterator.hasNext() && toDrop-- > 0)
+        {
+            iterator.next();
+            iterator.remove();
+        }
     }
 
     private static void scheduleDirectoryScan(Path directory, DirectoryPreview entry, Predicate<Path> filter, long now)
@@ -1157,7 +1613,7 @@ public final class PreviewCache
 
         hadWorld = inWorld;
 
-        if (mc.currentScreen != null)
+        if (isPreviewScreen(mc.currentScreen))
         {
             lastScreenOpenNanos = now;
             return;
@@ -1169,11 +1625,55 @@ public final class PreviewCache
         }
     }
 
+    private static boolean isPreviewScreen(@Nullable GuiScreen screen)
+    {
+        GuiScreen cur = screen;
+
+        for (int depth = 0; cur != null && depth < 4; ++depth)
+        {
+            if (cur instanceof BaseSchematicBrowserScreen || cur instanceof PreviewFullscreenScreen)
+            {
+                return true;
+            }
+
+            if (cur instanceof BaseScreen)
+            {
+                cur = ((BaseScreen) cur).getParent();
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     private static boolean hasHeavyResources()
     {
         return SCHEMATICS.isEmpty() == false || RENDERERS.isEmpty() == false ||
                ENTRY_SCHEMATICS.isEmpty() == false || ENTRY_RENDERERS.isEmpty() == false ||
-               smallPreviewScratchFbo != null;
+               SMALL_PREVIEW_DISK_LOADS.isEmpty() == false ||
+               smallPreviewScratchFbo != null || smallPreviewPixels != null;
+    }
+
+    /**
+     * Cancels in-flight browser entry loads and closes in-progress entry renderers when the
+     * browser screen closes, while keeping cached 2D entry textures and priority previews intact.
+     */
+    public static void cancelEntryWork()
+    {
+        for (EntryRenderer entry : ENTRY_RENDERERS.values())
+        {
+            entry.renderer.close();
+        }
+        ENTRY_RENDERERS.clear();
+
+        ENTRY_SCHEMATICS.values().forEach(entry -> entry.future.cancel(false));
+        ENTRY_SCHEMATICS.clear();
+
+        SMALL_PREVIEW_DISK_LOADS.values().forEach(load -> load.future.cancel(false));
+        SMALL_PREVIEW_DISK_LOADS.clear();
     }
 
     /** Frees heavy 3D VBOs, full schematics, and scratch FBOs while keeping lightweight 2D textures. */
@@ -1185,17 +1685,10 @@ public final class PreviewCache
         }
         RENDERERS.clear();
 
-        for (EntryRenderer entry : ENTRY_RENDERERS.values())
-        {
-            entry.renderer.close();
-        }
-        ENTRY_RENDERERS.clear();
+        cancelEntryWork();
 
         SCHEMATICS.values().forEach(entry -> entry.future.cancel(false));
         SCHEMATICS.clear();
-
-        ENTRY_SCHEMATICS.values().forEach(entry -> entry.future.cancel(false));
-        ENTRY_SCHEMATICS.clear();
 
         if (smallPreviewScratchFbo != null)
         {
@@ -1203,6 +1696,7 @@ public final class PreviewCache
             smallPreviewScratchFbo = null;
         }
 
+        smallPreviewPixels = null;
         PreviewRenderer.releaseCapture();
     }
 
@@ -1211,6 +1705,7 @@ public final class PreviewCache
     {
         removePriorityEntry(file);
         removeSmallPreview(file);
+        SmallPreviewDiskCache.invalidateAsync(file);
         SchematicThumbnailCache.invalidate(file);
         invalidateDirectory(file.getParent());
     }
@@ -1218,6 +1713,46 @@ public final class PreviewCache
     public static void invalidateThumbnail(Path file)
     {
         SchematicThumbnailCache.invalidate(file);
+    }
+
+    /**
+     * Updates cached file revisions after only embedded 2D {@code PreviewImageData} was saved,
+     * so live 3D previews and disk-cached 3D entry thumbnails are not falsely invalidated.
+     */
+    public static void onThumbnailUpdated(Path file, @Nullable BasicFileAttributes newRevision)
+    {
+        SchematicThumbnailCache.invalidate(file);
+
+        if (newRevision == null)
+        {
+            return;
+        }
+
+        CachedSchematic cached = SCHEMATICS.get(file);
+
+        if (cached != null)
+        {
+            cached.expectedRevision = newRevision;
+            cached.stale = false;
+        }
+
+        SmallPreview preview = SMALL_PREVIEWS.get(file);
+
+        if (preview != null)
+        {
+            preview.revision = newRevision;
+            preview.stale = false;
+        }
+
+        SkippedPreview skipped = SMALL_PREVIEW_SKIPPED.get(file);
+
+        if (skipped != null)
+        {
+            skipped.revision = newRevision;
+            skipped.stale = false;
+        }
+
+        SmallPreviewDiskCache.updateRevisionAsync(file, newRevision);
     }
 
     /** Marks {@code directory}'s first-file cache for async refresh, e.g. after a new file was written into it. */
@@ -1245,6 +1780,8 @@ public final class PreviewCache
         {
             preview.needsRefresh = true;
         }
+
+        SmallPreviewDiskCache.schedulePrune(false);
     }
 
     /**
@@ -1253,6 +1790,7 @@ public final class PreviewCache
      */
     public static void onResourceReload()
     {
+        resourceSignatureValid = false;
         closeHeavyResources();
 
         for (SmallPreview preview : SMALL_PREVIEWS.values())
@@ -1271,6 +1809,7 @@ public final class PreviewCache
             preview.close();
         }
         SMALL_PREVIEWS.clear();
+        SMALL_PREVIEW_SKIPPED.clear();
         FIRST_SCHEMATICS.clear();
         SchematicThumbnailCache.close();
     }

@@ -44,6 +44,7 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
     private final boolean wantsDirectoryPreview;
     private final boolean showBigVisual;
     @Nullable private StyledTextLine clampedTileName;
+    private int lastMaxNameWidth = -1;
 
     public PreviewDirectoryEntryWidget(DirectoryEntry entry, DataListEntryWidgetData constructData,
                                        BaseFileBrowserWidget fileBrowserWidget,
@@ -187,22 +188,37 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         return Math.max(1, Math.min(this.getWidth() * 2 / 3, Math.round(height * 1.6f)));
     }
 
-    private boolean renderPreviewBox(Path schematicPath, int x, int y, float z)
+    private boolean renderPreviewBox(Path schematicPath, int x, int y, int width, int height, float z)
     {
-        int[] box = this.previewBox(x, y);
-
-        if (box[2] <= 0 || box[3] <= 0)
+        if (width <= 0 || height <= 0)
         {
             return false;
         }
 
-        if (Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue() &&
-            PreviewCache.renderSmallPreview(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f))
+        if (Configs.Menu.ENABLE_ENTRY_3D_PREVIEWS.getBooleanValue())
         {
-            return true;
+            PreviewCache.SmallPreviewState state = PreviewCache.renderSmallPreview(schematicPath, x, y, width, height, z);
+
+            if (state == PreviewCache.SmallPreviewState.RENDERED)
+            {
+                return true;
+            }
+
+            if (state == PreviewCache.SmallPreviewState.LOADING)
+            {
+                // Avoid launching a competing GZIP read while disk cache / 3D preview is loading;
+                // only display a 2D thumbnail if it is already uploaded in memory.
+                return SchematicThumbnailCache.renderIfCached(schematicPath, x, y, width, height, z);
+            }
         }
 
-        return SchematicThumbnailCache.render(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f);
+        return SchematicThumbnailCache.render(schematicPath, x, y, width, height, z);
+    }
+
+    private boolean renderPreviewBox(Path schematicPath, int x, int y, float z)
+    {
+        int[] box = this.previewBox(x, y);
+        return this.renderPreviewBox(schematicPath, box[0], box[1], box[2], box[3], z + 0.5f);
     }
 
     private boolean renderDirectoryVisual(int x, int y, float z)
@@ -270,14 +286,19 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         {
             int maxNameWidth = Math.max(16, NAME_COLUMN.getWidth() - this.textOffset.getXOffset() - 4);
 
-            if (this.fullNameText.renderWidth >= maxNameWidth)
+            if (maxNameWidth != this.lastMaxNameWidth)
             {
-                this.clampedNameText = StyledTextUtils.clampStyledTextToMaxWidth(
-                        this.fullNameText, maxNameWidth, LeftRight.RIGHT, " ...");
-            }
-            else
-            {
-                this.clampedNameText = null;
+                this.lastMaxNameWidth = maxNameWidth;
+
+                if (this.fullNameText.renderWidth >= maxNameWidth)
+                {
+                    this.clampedNameText = StyledTextUtils.clampStyledTextToMaxWidth(
+                            this.fullNameText, maxNameWidth, LeftRight.RIGHT, " ...");
+                }
+                else
+                {
+                    this.clampedNameText = null;
+                }
             }
         }
 

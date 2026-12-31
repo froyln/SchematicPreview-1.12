@@ -1,5 +1,6 @@
 package dev.froyln.schematicpreview.mixin;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,6 +23,7 @@ import fi.dy.masa.malilib.util.data.EdgeInt;
 
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.config.PreviewType;
+import dev.froyln.schematicpreview.gui.BrowserSelectionRefresh;
 import dev.froyln.schematicpreview.gui.BrowserWidgetAccessors;
 import dev.froyln.schematicpreview.gui.PreviewDirectoryEntryWidget;
 import dev.froyln.schematicpreview.gui.SchematicPreviewIcons;
@@ -34,11 +36,13 @@ import dev.froyln.schematicpreview.render.PreviewCache;
  * {@code updateWidgetPositions()}.
  */
 @Mixin(BaseSchematicBrowserScreen.class)
-public abstract class BaseSchematicBrowserScreenMixin extends BaseListScreen<BaseFileBrowserWidget>
+public abstract class BaseSchematicBrowserScreenMixin extends BaseListScreen<BaseFileBrowserWidget> implements BrowserSelectionRefresh
 {
     @Unique private static final int SCHEMATICPREVIEW_BUTTON_SIZE = 14;
 
     @Shadow(remap = false) protected SchematicBrowserIconProvider cachingIconProvider;
+
+    @Shadow(remap = false) public abstract void onSelectionChange(DirectoryEntry entry);
 
     @Unique private GenericButton schematicpreview_previewTypeButton;
     @Unique private int schematicpreview_lastTileRowHeight;
@@ -46,6 +50,22 @@ public abstract class BaseSchematicBrowserScreenMixin extends BaseListScreen<Bas
     private BaseSchematicBrowserScreenMixin(int listX, int listY, int totalListMarginX, int totalListMarginY)
     {
         super(listX, listY, totalListMarginX, totalListMarginY);
+    }
+
+    @Override
+    public void schematicpreview$refreshSelectionIfMatches(Path path)
+    {
+        BaseFileBrowserWidget listWidget = this.getListWidget();
+
+        if (listWidget != null)
+        {
+            DirectoryEntry selected = listWidget.getLastSelectedEntry();
+
+            if (selected != null && path.equals(selected.getFullPath()))
+            {
+                this.onSelectionChange(selected);
+            }
+        }
     }
 
     @Inject(method = "createListWidget", at = @At("RETURN"), remap = false)
@@ -103,6 +123,12 @@ public abstract class BaseSchematicBrowserScreenMixin extends BaseListScreen<Bas
         });
 
         this.schematicpreview$applyPreviewType(listWidget, false);
+    }
+
+    @Inject(method = "onScreenClosed", at = @At("TAIL"), remap = false)
+    private void schematicpreview$cancelEntryWorkOnClose(CallbackInfo ci)
+    {
+        PreviewCache.cancelEntryWork();
     }
 
     @Inject(method = "updateWidgetPositions", at = @At("TAIL"), remap = false)

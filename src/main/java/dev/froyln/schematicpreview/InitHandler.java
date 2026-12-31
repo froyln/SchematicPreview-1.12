@@ -19,6 +19,7 @@ import dev.froyln.schematicpreview.config.ConfigScreen;
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.data.DirectoryIconStore;
 import dev.froyln.schematicpreview.render.PreviewCache;
+import dev.froyln.schematicpreview.render.SmallPreviewDiskCache;
 
 public class InitHandler implements InitializationHandler
 {
@@ -26,6 +27,7 @@ public class InitHandler implements InitializationHandler
     public void registerModHandlers()
     {
         DirectoryIconStore.load();
+        SmallPreviewDiskCache.schedulePrune(true);
 
         List<ConfigOptionCategory> categories = ImmutableList.of(
                 BaseConfigOptionCategory.normal(Reference.MOD_INFO, "Generic", Configs.Generic.OPTIONS),

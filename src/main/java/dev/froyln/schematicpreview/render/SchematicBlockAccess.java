@@ -164,13 +164,32 @@ public class SchematicBlockAccess implements IBlockAccess
     {
         List<BlockPos> positions = new ArrayList<>();
 
+        if (this.regions.length == 1)
+        {
+            RegionEntry region = this.regions[0];
+
+            for (BlockPos local : region.blockEntities.keySet())
+            {
+                positions.add(region.min.add(local));
+            }
+
+            return positions;
+        }
+
+        java.util.Set<BlockPos> seen = new java.util.HashSet<>();
+
         for (int i = 0; i < this.regions.length; ++i)
         {
             RegionEntry region = this.regions[i];
 
             for (BlockPos local : region.blockEntities.keySet())
             {
-                positions.add(region.min.add(local));
+                BlockPos worldPos = region.min.add(local);
+
+                if (seen.add(worldPos))
+                {
+                    positions.add(worldPos);
+                }
             }
         }
 
@@ -292,7 +311,7 @@ public class SchematicBlockAccess implements IBlockAccess
             {
                 try
                 {
-                    te = TileEntity.create(null, tag);
+                    te = TileEntity.create(null, stripInventoryNbt(tag));
                 }
                 catch (Throwable ignored)
                 {
@@ -303,6 +322,32 @@ public class SchematicBlockAccess implements IBlockAccess
             this.createdTileEntities.put(pos, te);
 
             return te;
+        }
+
+        /**
+         * Drops heavy container contents ({@code Items}/{@code LootTable}) before constructing a
+         * preview-only {@link TileEntity}; vanilla TESRs (shulker boxes, signs, banners, etc.)
+         * never inspect stored item stacks, while deserializing thousands of full shulkers stalls
+         * the render thread.
+         */
+        private static NBTTagCompound stripInventoryNbt(NBTTagCompound tag)
+        {
+            if (tag.hasKey("Items") == false && tag.hasKey("LootTable") == false)
+            {
+                return tag;
+            }
+
+            NBTTagCompound stripped = new NBTTagCompound();
+
+            for (String key : tag.getKeySet())
+            {
+                if ("Items".equals(key) == false && "LootTable".equals(key) == false)
+                {
+                    stripped.setTag(key, tag.getTag(key));
+                }
+            }
+
+            return stripped;
         }
     }
 }
