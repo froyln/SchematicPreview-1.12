@@ -15,6 +15,10 @@ re-implemented from scratch:
   thumbnail).
 - **Directory icons** — right-click a folder to give it any item as icon.
 - **Replace button** in the material list — swap every block of one type in the schematic.
+- **Inventories replace** in the material list — view and mass-replace items inside
+  containers (chests, hoppers, droppers, dispensers, furnaces, brewing stands, shulker boxes
+  including nested ones), minecart chests/hoppers, and item frames, with NBT/custom-name
+  separation and optional custom name editing or removal.
 - **Save / Save as** in the material list — write a schematic edited with Replace back to
   disk (overwrite or new file) without loading or placing it first.
 - **Open schematics folder** button in Litematica's main menu — opens the schematics
@@ -57,6 +61,11 @@ re-implemented from scratch:
   (`minecraft:diamond_block`), pick a position. Stored in `config/schematicpreview_icons.json`.
 - **Replace:** open a material list (browser → *Material list*, or Loaded Schematics), click
   **Replace** on a row, pick a block. Keeps orientation properties the two blocks share.
+- **Inventories:** in a material list, click **Inventories** to list every distinct item
+  (separated by item, variant, and custom name/NBT) stored inside containers, nested shulker
+  boxes, minecart inventories, and item frames. Click **Replace** on a row to swap it with
+  any item (optionally editing or clearing its custom name) or remove it, then **Save** /
+  **Save as**.
 - **Save / Save as:** in a schematic-backed material list, next to *Export*. *Save* overwrites
   the file after a confirmation; *Save as* asks for a name and never overwrites.
 - **Open schematics folder:** in Litematica's main menu, under *Configuration menu*. Opens
