@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.annotation.Nullable;
 
 import fi.dy.masa.litematica.schematic.ISchematic;
@@ -17,6 +18,7 @@ import fi.dy.masa.malilib.gui.ConfirmActionScreen;
 import fi.dy.masa.malilib.gui.util.GuiUtils;
 import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -24,10 +26,11 @@ import dev.froyln.schematicpreview.materials.SchematicFileRevision;
 import dev.froyln.schematicpreview.materials.SchematicFileWriter;
 import dev.froyln.schematicpreview.render.PreviewCache;
 
-/** Saves the current render into Litematica's embedded 140x140 metadata image. */
+/** Saves the current render into Litematica's embedded 140x140 metadata image off-thread. */
 public final class SchematicThumbnailSaver
 {
     private static final int SIZE = 140;
+    private static final AtomicBoolean SAVING = new AtomicBoolean();
 
     private SchematicThumbnailSaver()
     {
@@ -72,21 +75,82 @@ public final class SchematicThumbnailSaver
 
     private static void save(ISchematic schematic, Path file, BasicFileAttributes expected, BufferedImage capture)
     {
-        if (isCurrent(file, expected) == false)
+        if (SAVING.compareAndSet(false, true) == false)
         {
             return;
         }
 
-        int[] pixels = resize(capture);
+        Thread worker = new Thread(() -> {
+            int[] pixels = null;
+            boolean changed = false;
+            boolean saved = false;
+            BasicFileAttributes newRevision = null;
 
-        if (SchematicFileWriter.overwrite(file, temporary ->
-                writeThumbnail(file, temporary, pixels) && isCurrent(file, expected)))
-        {
-            schematic.getMetadata().setPreviewImagePixelData(pixels);
-            SchematicFileRevision.remember(schematic, SchematicFileRevision.read(file));
-            PreviewCache.invalidateThumbnail(file);
-            MessageDispatcher.success().translate("schematicpreview.message.thumbnail_saved", file.getFileName().toString());
-        }
+            try
+            {
+                if (SchematicFileRevision.matches(file, expected) == false)
+                {
+                    changed = true;
+                }
+                else
+                {
+                    pixels = resize(capture);
+                    final int[] finalPixels = pixels;
+                    final boolean[] changedDuringWrite = { false };
+
+                    saved = SchematicFileWriter.overwrite(file, temporary -> {
+                        if (writeThumbnail(file, temporary, finalPixels) == false)
+                        {
+                            return false;
+                        }
+
+                        if (SchematicFileRevision.matches(file, expected) == false)
+                        {
+                            changedDuringWrite[0] = true;
+                            return false;
+                        }
+
+                        return true;
+                    });
+
+                    changed = changedDuringWrite[0];
+
+                    if (saved)
+                    {
+                        newRevision = SchematicFileRevision.read(file);
+                    }
+                }
+            }
+            finally
+            {
+                SAVING.set(false);
+            }
+
+            final int[] resultPixels = pixels;
+            final boolean resultChanged = changed;
+            final boolean resultSaved = saved;
+            final BasicFileAttributes resultRevision = newRevision;
+
+            Minecraft.getMinecraft().addScheduledTask(() -> {
+                if (resultSaved && resultPixels != null)
+                {
+                    schematic.getMetadata().setPreviewImagePixelData(resultPixels);
+                    SchematicFileRevision.remember(schematic, resultRevision);
+                    PreviewCache.invalidateThumbnail(file);
+                    MessageDispatcher.success().translate("schematicpreview.message.thumbnail_saved", file.getFileName().toString());
+                }
+                else if (resultChanged)
+                {
+                    MessageDispatcher.warning().translate("schematicpreview.message.thumbnail_changed");
+                }
+                else
+                {
+                    MessageDispatcher.error().translate("schematicpreview.message.thumbnail_save_failed");
+                }
+            });
+        }, "SchematicPreview-ThumbnailSaver");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private static boolean writeThumbnail(Path file, Path temporary, int[] pixels)
@@ -97,7 +161,6 @@ public final class SchematicThumbnailSaver
 
             if (root.hasKey("Metadata", 10) == false)
             {
-                MessageDispatcher.error().translate("schematicpreview.message.thumbnail_save_failed");
                 return false;
             }
 
@@ -114,7 +177,6 @@ public final class SchematicThumbnailSaver
         {
             org.apache.logging.log4j.LogManager.getLogger("SchematicPreview")
                     .warn("Could not update schematic thumbnail {}", file, e);
-            MessageDispatcher.error().translate("schematicpreview.message.thumbnail_save_failed");
             return false;
         }
     }

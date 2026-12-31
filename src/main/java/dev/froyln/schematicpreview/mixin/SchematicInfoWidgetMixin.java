@@ -40,14 +40,9 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
     @Inject(method = "reCreateSubWidgets", at = @At("TAIL"), remap = false)
     private void schematicpreview$addPreview(CallbackInfo ci)
     {
-        if (this.schematicpreview_previewWidget != null)
-        {
-            this.schematicpreview_previewWidget.close();
-            this.schematicpreview_previewWidget = null;
-        }
-
         if (Configs.Generic.ENABLED.getBooleanValue() == false || this.currentInfo == null)
         {
+            this.schematicpreview$closePreviewWidget();
             return;
         }
 
@@ -55,6 +50,7 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
 
         if (file == null || this.subWidgets.isEmpty())
         {
+            this.schematicpreview$closePreviewWidget();
             return;
         }
 
@@ -70,6 +66,12 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
 
         PreviewCache.useLoadedSchematic(file, this.currentInfo.schematic);
 
+        int widgetX;
+        int widgetY;
+        int widgetWidth;
+        int widgetHeight;
+        boolean buttonOnly;
+
         if (wantsLivePreview && width >= 24 && height >= 24)
         {
             if (hasThumbnail)
@@ -77,21 +79,48 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
                 this.removeWidget(last);
             }
 
-            this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file, true, false);
+            widgetX = x;
+            widgetY = y;
+            widgetWidth = width;
+            widgetHeight = height;
+            buttonOnly = false;
         }
         else if (width >= 16 && height >= 16)
         {
-            this.schematicpreview_previewWidget = new PreviewWidget(x, y, width, height, file, true, true);
+            widgetX = x;
+            widgetY = y;
+            widgetWidth = width;
+            widgetHeight = height;
+            buttonOnly = true;
         }
         else if (this.getWidth() >= 20 && this.getHeight() >= 20)
         {
             // Only fall back to the panel's top-right corner when there is no room below the
             // metadata / 2D thumbnail (e.g. a very short window).
-            this.schematicpreview_previewWidget = new PreviewWidget(this.getRight() - 18, this.getY() + 2, 16, 16, file, true, true);
+            widgetX = this.getRight() - 18;
+            widgetY = this.getY() + 2;
+            widgetWidth = 16;
+            widgetHeight = 16;
+            buttonOnly = true;
         }
         else
         {
+            this.schematicpreview$closePreviewWidget();
             return;
+        }
+
+        // Reuse the existing PreviewWidget (and its FBO + camera state) across layout updates
+        // when the selected schematic and display mode have not changed.
+        if (this.schematicpreview_previewWidget != null &&
+            file.equals(this.schematicpreview_previewWidget.getPath()) &&
+            this.schematicpreview_previewWidget.isFullscreenButtonOnly() == buttonOnly)
+        {
+            this.schematicpreview_previewWidget.setPositionAndSize(widgetX, widgetY, widgetWidth, widgetHeight);
+        }
+        else
+        {
+            this.schematicpreview$closePreviewWidget();
+            this.schematicpreview_previewWidget = new PreviewWidget(widgetX, widgetY, widgetWidth, widgetHeight, file, true, buttonOnly);
         }
 
         this.addWidget(this.schematicpreview_previewWidget);
@@ -100,12 +129,19 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
     @Inject(method = "clearCache", at = @At("TAIL"), remap = false)
     private void schematicpreview$clearCache(CallbackInfo ci)
     {
+        // Only close the side panel's own PreviewWidget FBO; do NOT wipe PreviewCache here,
+        // because BaseSchematicBrowserScreen calls clearCache() on fullscreen switches, child
+        // screens, and window resizes. PreviewCache manages its own tiered retention lifecycle.
+        this.schematicpreview$closePreviewWidget();
+    }
+
+    @Unique
+    private void schematicpreview$closePreviewWidget()
+    {
         if (this.schematicpreview_previewWidget != null)
         {
             this.schematicpreview_previewWidget.close();
             this.schematicpreview_previewWidget = null;
         }
-
-        PreviewCache.close();
     }
 }

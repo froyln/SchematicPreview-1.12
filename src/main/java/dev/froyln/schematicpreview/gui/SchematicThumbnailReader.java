@@ -12,20 +12,23 @@ import java.nio.file.Path;
 import java.util.function.BooleanSupplier;
 import java.util.zip.GZIPInputStream;
 
-/** Reads Litematica's embedded image while skipping block data without allocating it. */
-final class SchematicThumbnailReader
+/**
+ * Streams Litematica NBT files to extract embedded thumbnails or check total region volume
+ * without allocating block-state containers or tile-entity trees.
+ */
+public final class SchematicThumbnailReader
 {
     private static final int MAX_IMAGE_PIXELS = 256 * 256;
     private static final long MAX_NBT_BYTES = 512L * 1024L * 1024L;
 
     private SchematicThumbnailReader() {}
 
-    static BufferedImage read(Path path)
+    public static BufferedImage read(Path path)
     {
         return read(path, () -> false);
     }
 
-    static BufferedImage read(Path path, BooleanSupplier cancelled)
+    public static BufferedImage read(Path path, BooleanSupplier cancelled)
     {
         try (InputStream file = Files.newInputStream(path);
              DataInputStream in = new DataInputStream(new BufferedInputStream(new LimitedInputStream(
@@ -39,6 +42,143 @@ final class SchematicThumbnailReader
         {
             return null;
         }
+    }
+
+    /**
+     * Streams a {@code .litematic} file's {@code Regions} compound and returns {@code true} as
+     * soon as the summed region dimensions exceed {@code maxVolume}, without allocating block
+     * containers. Returns {@code false} if within bounds or if the format is unrecognized.
+     */
+    public static boolean exceedsLitematicVolume(Path path, long maxVolume, BooleanSupplier cancelled)
+    {
+        if (maxVolume < 0L)
+        {
+            return true;
+        }
+
+        try (InputStream file = Files.newInputStream(path);
+             DataInputStream in = new DataInputStream(new BufferedInputStream(new LimitedInputStream(
+                     new GZIPInputStream(file), MAX_NBT_BYTES, cancelled))))
+        {
+            if (in.readUnsignedByte() != 10) return false;
+            in.readUTF();
+            return readRootVolumeExceeds(in, maxVolume);
+        }
+        catch (Exception ignored)
+        {
+            return false;
+        }
+    }
+
+    private static boolean readRootVolumeExceeds(DataInputStream in, long maxVolume) throws IOException
+    {
+        while (true)
+        {
+            int type = in.readUnsignedByte();
+            if (type == 0) return false;
+            String name = in.readUTF();
+            if (type == 10 && "Regions".equals(name))
+            {
+                return readRegionsVolumeExceeds(in, maxVolume);
+            }
+            skipPayload(in, type, 0);
+        }
+    }
+
+    private static boolean readRegionsVolumeExceeds(DataInputStream in, long maxVolume) throws IOException
+    {
+        long remaining = maxVolume;
+
+        while (true)
+        {
+            int type = in.readUnsignedByte();
+            if (type == 0) return false;
+            in.readUTF();
+
+            if (type == 10)
+            {
+                long volume = readRegionVolume(in, remaining);
+                if (volume < 0L || volume > remaining)
+                {
+                    return true;
+                }
+                remaining -= volume;
+            }
+            else
+            {
+                skipPayload(in, type, 1);
+            }
+        }
+    }
+
+    /** Returns region volume, or {@code -1} if it already exceeds {@code remaining}. */
+    private static long readRegionVolume(DataInputStream in, long remaining) throws IOException
+    {
+        long volume = 0L;
+
+        while (true)
+        {
+            int type = in.readUnsignedByte();
+            if (type == 0) return volume;
+            String name = in.readUTF();
+
+            if (type == 10 && "Size".equals(name))
+            {
+                volume = readSizeVolume(in, remaining);
+                if (volume < 0L)
+                {
+                    return -1L;
+                }
+            }
+            else
+            {
+                skipPayload(in, type, 2);
+            }
+        }
+    }
+
+    private static long readSizeVolume(DataInputStream in, long remaining) throws IOException
+    {
+        long sx = 0L;
+        long sy = 0L;
+        long sz = 0L;
+
+        while (true)
+        {
+            int type = in.readUnsignedByte();
+            if (type == 0) break;
+            String name = in.readUTF();
+
+            if (type == 3)
+            {
+                long val = Math.abs((long) in.readInt());
+                if ("x".equals(name)) sx = val;
+                else if ("y".equals(name)) sy = val;
+                else if ("z".equals(name)) sz = val;
+            }
+            else
+            {
+                skipPayload(in, type, 3);
+            }
+        }
+
+        if (sx == 0L || sy == 0L || sz == 0L)
+        {
+            return 0L;
+        }
+
+        if (sx > remaining || sy > remaining / sx)
+        {
+            return -1L;
+        }
+
+        long xy = sx * sy;
+        if (sz > remaining / xy)
+        {
+            return -1L;
+        }
+
+        return xy * sz;
     }
 
     private static BufferedImage readRoot(DataInputStream in) throws IOException
@@ -142,6 +282,7 @@ final class SchematicThumbnailReader
         private final long limit;
         private final BooleanSupplier cancelled;
         private long count;
+        private byte[] skipBuffer;
 
         LimitedInputStream(InputStream in, long limit, BooleanSupplier cancelled)
         {
@@ -171,11 +312,15 @@ final class SchematicThumbnailReader
         @Override
         public long skip(long amount) throws IOException
         {
-            byte[] buffer = new byte[(int) Math.min(8192, amount)];
+            if (this.skipBuffer == null)
+            {
+                this.skipBuffer = new byte[8192];
+            }
+
             long skipped = 0;
             while (skipped < amount)
             {
-                int read = this.read(buffer, 0, (int) Math.min(buffer.length, amount - skipped));
+                int read = this.read(this.skipBuffer, 0, (int) Math.min(this.skipBuffer.length, amount - skipped));
                 if (read < 0) break;
                 skipped += read;
             }

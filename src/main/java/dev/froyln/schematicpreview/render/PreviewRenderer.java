@@ -1,6 +1,8 @@
 package dev.froyln.schematicpreview.render;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,18 +13,18 @@ import org.lwjgl.opengl.GL11;
 import net.minecraft.block.BlockChest;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.ModelBox;
 import net.minecraft.client.model.ModelChest;
 import net.minecraft.client.model.ModelLargeChest;
+import net.minecraft.client.model.ModelRenderer;
+import net.minecraft.client.renderer.BlockRendererDispatcher;
 import net.minecraft.client.renderer.BufferBuilder;
-import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.VertexBufferUploader;
 import net.minecraft.client.renderer.WorldVertexBufferUploader;
-import net.minecraft.client.model.ModelBox;
-import net.minecraft.client.model.ModelRenderer;
-import net.minecraft.client.renderer.BlockRendererDispatcher;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
@@ -39,26 +41,33 @@ import fi.dy.masa.litematica.schematic.ISchematic;
 
 /**
  * Owns the tessellated VBOs for one schematic and knows how to draw them into whatever
- * framebuffer the caller has already bound. One instance is shared by every {@code PreviewWidget}
- * showing the same schematic path (see {@code PreviewCache}) so switching between the side panel
- * and fullscreen never re-tessellates.
+ * framebuffer the caller has already bound. Interactive instances are shared by every
+ * {@code PreviewWidget} showing the same schematic path (see {@code PreviewCache}) so
+ * switching between the side panel and fullscreen never re-tessellates.
  */
 public class PreviewRenderer
 {
-    // ponytail: fixed per-tick tessellation budget, not configurable - revisit if a huge
-    // schematic visibly stalls the side panel in testing.
-    private static final int TESSELLATE_BUDGET_PER_TICK = 4096;
+    private static final long DEFAULT_BUDGET_NANOS = 3_000_000L;
+    private static final int INITIAL_LAYER_BUFFER_INTS = 0x8000; // 128 KiB initial direct buffer per layer
+    private static final float TRANSLUCENT_SORT_EPSILON_SQ = 0.01f;
+
     private static Framebuffer captureFramebuffer;
     private static java.nio.IntBuffer capturePixels;
+    private static final java.nio.FloatBuffer OLD_LIGHTMAP_COORDS = org.lwjgl.BufferUtils.createFloatBuffer(16);
+    private static final java.nio.IntBuffer CAPTURE_VIEWPORT = org.lwjgl.BufferUtils.createIntBuffer(16);
+    private static final java.nio.IntBuffer CAPTURE_SCISSOR = org.lwjgl.BufferUtils.createIntBuffer(16);
+    private static final BufferBuilder CHEST_BUFFER = new BufferBuilder(512);
+    private static final Map<String, Boolean> HAS_TESR_BY_ID = new HashMap<>();
 
     private SchematicBlockAccess access;
     private List<BlockPos> tileEntityPositions;
-    // Suppress repeated failures at the affected position in this schematic.
+    // Suppress repeated failures or non-rendered tile entities at the affected position.
     private final Set<BlockPos> failedTileEntities = new HashSet<>();
 
     private int regionIndex;
     private long cursor;
     private boolean tessellationDone;
+    private boolean keepTranslucentBuffer = true;
 
     private final EnumMap<BlockRenderLayer, BufferBuilder> buildingBuffers = new EnumMap<>(BlockRenderLayer.class);
     private final EnumMap<BlockRenderLayer, VertexBuffer> vbos = new EnumMap<>(BlockRenderLayer.class);
@@ -76,11 +85,17 @@ public class PreviewRenderer
 
     public void setup(ISchematic schematic)
     {
+        this.setup(schematic, true);
+    }
+
+    public void setup(ISchematic schematic, boolean keepTranslucentBuffer)
+    {
         this.access = new SchematicBlockAccess(schematic);
         this.failedTileEntities.clear();
         this.tileEntityPositions = this.access.getTileEntityPositions();
         this.regionIndex = 0;
         this.cursor = 0;
+        this.keepTranslucentBuffer = keepTranslucentBuffer;
         this.tessellationDone = this.access.getRegionCount() == 0;
     }
 
@@ -120,16 +135,29 @@ public class PreviewRenderer
 
     public void tick()
     {
+        this.tick(DEFAULT_BUDGET_NANOS);
+    }
+
+    /**
+     * Advances tessellation within a wall-clock nanosecond budget. Returns {@code true} once
+     * tessellation and VBO upload have finished.
+     */
+    public boolean tick(long budgetNanos)
+    {
         if (this.tessellationDone)
         {
-            return;
+            return true;
         }
 
         Minecraft mc = Minecraft.getMinecraft();
         BlockRendererDispatcher dispatcher = mc.getBlockRendererDispatcher();
-        int visited = 0;
+        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
+        long deadline = System.nanoTime() + Math.max(1L, budgetNanos);
+        int nonAirSinceCheck = 0;
+        int airSinceCheck = 0;
+        int regionCount = this.access.getRegionCount();
 
-        while (visited < TESSELLATE_BUDGET_PER_TICK && this.regionIndex < this.access.getRegionCount())
+        while (this.regionIndex < regionCount)
         {
             Vec3i size = this.access.getRegionSize(this.regionIndex);
             int sizeX = size.getX();
@@ -143,39 +171,72 @@ public class PreviewRenderer
                 continue;
             }
 
-            ++visited;
-            long index = this.cursor++;
-            int x = (int) (index % sizeX);
-            index /= sizeX;
-            int y = (int) (index % sizeY);
-            int z = (int) (index / sizeY);
+            BlockPos regionMin = this.access.getRegionMin(this.regionIndex);
+            int minX = regionMin.getX();
+            int minY = regionMin.getY();
+            int minZ = regionMin.getZ();
 
-            BlockPos pos = this.access.getRegionMin(this.regionIndex).add(x, y, z);
-            IBlockState state = this.access.getRenderState(this.regionIndex, pos);
-
-            if (state == null || state.getBlock() == net.minecraft.init.Blocks.AIR)
+            while (this.cursor < volume)
             {
-                continue;
+                long index = this.cursor++;
+                int x = (int) (index % sizeX);
+                index /= sizeX;
+                int y = (int) (index % sizeY);
+                int z = (int) (index / sizeY);
+
+                int wx = minX + x;
+                int wy = minY + y;
+                int wz = minZ + z;
+                IBlockState state = this.access.getRenderState(this.regionIndex, wx, wy, wz, x, y, z);
+
+                if (state == null || state.getBlock() == net.minecraft.init.Blocks.AIR)
+                {
+                    if (++airSinceCheck >= 4096)
+                    {
+                        airSinceCheck = 0;
+                        if (System.nanoTime() >= deadline)
+                        {
+                            return false;
+                        }
+                    }
+
+                    continue;
+                }
+
+                mutablePos.setPos(wx, wy, wz);
+                BlockRenderLayer layer = state.getBlock().getRenderLayer();
+                BufferBuilder buffer = this.buildingBuffers.get(layer);
+
+                if (buffer == null)
+                {
+                    buffer = new BufferBuilder(INITIAL_LAYER_BUFFER_INTS);
+                    buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.BLOCK);
+                    this.buildingBuffers.put(layer, buffer);
+                }
+
+                dispatcher.renderBlock(state, mutablePos, this.access, buffer);
+
+                if (++nonAirSinceCheck >= 32)
+                {
+                    nonAirSinceCheck = 0;
+                    if (System.nanoTime() >= deadline)
+                    {
+                        return false;
+                    }
+                }
             }
 
-            BlockRenderLayer layer = state.getBlock().getRenderLayer();
-            BufferBuilder buffer = this.buildingBuffers.get(layer);
-
-            if (buffer == null)
-            {
-                buffer = new BufferBuilder(0x200000);
-                buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.BLOCK);
-                this.buildingBuffers.put(layer, buffer);
-            }
-
-            dispatcher.renderBlock(state, pos, this.access, buffer);
+            ++this.regionIndex;
+            this.cursor = 0;
         }
 
-        if (this.regionIndex >= this.access.getRegionCount())
+        if (this.regionIndex >= regionCount)
         {
             this.upload();
             this.tessellationDone = true;
         }
+
+        return this.tessellationDone;
     }
 
     private void upload()
@@ -185,9 +246,15 @@ public class PreviewRenderer
             BufferBuilder buffer = entry.getValue();
             buffer.finishDrawing();
 
+            if (buffer.getVertexCount() <= 0)
+            {
+                buffer.reset();
+                continue;
+            }
+
             VertexBuffer vbo = new VertexBuffer(DefaultVertexFormats.BLOCK);
 
-            if (entry.getKey() == BlockRenderLayer.TRANSLUCENT)
+            if (entry.getKey() == BlockRenderLayer.TRANSLUCENT && this.keepTranslucentBuffer && buffer.getVertexCount() > 4)
             {
                 // Keep the original quad data so the translucent layer can be sorted
                 // again from each camera position. VertexBufferUploader resets its builder.
@@ -245,9 +312,11 @@ public class PreviewRenderer
     {
         Vec3i size = this.access.getBoxSize();
         double diagonal = Math.sqrt(size.getX() * (double) size.getX() + size.getY() * (double) size.getY() + size.getZ() * (double) size.getZ());
-        java.nio.FloatBuffer oldLightmapCoords = org.lwjgl.BufferUtils.createFloatBuffer(16);
+        OLD_LIGHTMAP_COORDS.clear();
         GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
-        GL11.glGetFloat(GL11.GL_CURRENT_TEXTURE_COORDS, oldLightmapCoords);
+        GL11.glGetFloat(GL11.GL_CURRENT_TEXTURE_COORDS, OLD_LIGHTMAP_COORDS);
+        float oldLightmapS = OLD_LIGHTMAP_COORDS.get(0);
+        float oldLightmapT = OLD_LIGHTMAP_COORDS.get(1);
         int oldLightmapTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         boolean oldLightmapTextureEnabled = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
         GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
@@ -316,37 +385,42 @@ public class PreviewRenderer
         this.drawLayer(BlockRenderLayer.SOLID);
         this.drawLayer(BlockRenderLayer.CUTOUT_MIPPED);
         // CUTOUT (torches, redstone) must not sample the atlas mipmaps, like vanilla terrain.
-        TextureMap atlas = Minecraft.getMinecraft().getTextureMapBlocks();
-        atlas.setBlurMipmap(false, false);
+        if (this.vbos.containsKey(BlockRenderLayer.CUTOUT))
+        {
+            TextureMap atlas = Minecraft.getMinecraft().getTextureMapBlocks();
+            atlas.setBlurMipmap(false, false);
 
-        try
-        {
-            this.drawLayer(BlockRenderLayer.CUTOUT);
-        }
-        finally
-        {
-            atlas.restoreLastBlurMipmap();
+            try
+            {
+                this.drawLayer(BlockRenderLayer.CUTOUT);
+            }
+            finally
+            {
+                atlas.restoreLastBlurMipmap();
+            }
         }
 
         // Opaque tile models must write depth before glass/water blend over them.
-        if (renderTileEntities)
+        if (renderTileEntities && this.tileEntityPositions.isEmpty() == false)
         {
             this.drawTileEntities();
+            this.resetTileEntityState();
+            Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
         }
 
-        this.resetTileEntityState();
-        Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
-
-        GlStateManager.enableBlend();
-        // Alpha factors composite ("over"); (ONE, ZERO) would overwrite an opaque block's alpha
-        // on a transparent capture.
-        GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-                                            GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-        GlStateManager.depthMask(false);
-        this.sortTranslucentQuads(targetX, targetY, targetZ, distance, yRot, xRot);
-        this.drawLayer(BlockRenderLayer.TRANSLUCENT);
-        GlStateManager.depthMask(true);
-        GlStateManager.disableBlend();
+        if (this.vbos.containsKey(BlockRenderLayer.TRANSLUCENT))
+        {
+            GlStateManager.enableBlend();
+            // Alpha factors composite ("over"); (ONE, ZERO) would overwrite an opaque block's alpha
+            // on a transparent capture.
+            GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                                                GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+            GlStateManager.depthMask(false);
+            this.sortTranslucentQuads(targetX, targetY, targetZ, distance, yRot, xRot);
+            this.drawLayer(BlockRenderLayer.TRANSLUCENT);
+            GlStateManager.depthMask(true);
+            GlStateManager.disableBlend();
+        }
 
         // drawLayer() invalidated the cached current color.
         GlStateManager.color(1f, 1f, 1f, 1f);
@@ -368,7 +442,7 @@ public class PreviewRenderer
         GlStateManager.bindTexture(oldLightmapTexture);
         if (oldLightmapTextureEnabled) GlStateManager.enableTexture2D();
         else GlStateManager.disableTexture2D();
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, oldLightmapCoords.get(0), oldLightmapCoords.get(1));
+        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, oldLightmapS, oldLightmapT);
         GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
 
         GlStateManager.disableCull();
@@ -384,6 +458,7 @@ public class PreviewRenderer
     // One lightmap texel is sampled because schematic vertices use the full-bright
     // light coordinate; brightness and gamma therefore act in Minecraft's lightmap stage.
     private static int schematicLightmapTexture = -1;
+    private static int lastLightmapValue = -1;
     private static final java.nio.ByteBuffer LIGHTMAP_PIXEL = org.lwjgl.BufferUtils.createByteBuffer(4);
 
     private static int getSchematicLightmapTexture(float brightness, boolean gammaOverride)
@@ -396,6 +471,7 @@ public class PreviewRenderer
             GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
             GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 1, 1, 0, GL11.GL_RGBA,
                     GL11.GL_UNSIGNED_BYTE, (java.nio.ByteBuffer) null);
+            lastLightmapValue = -1;
         }
 
         GlStateManager.bindTexture(schematicLightmapTexture);
@@ -408,9 +484,14 @@ public class PreviewRenderer
         }
 
         int value = Math.max(0, Math.min(255, Math.round(level * 255f)));
-        LIGHTMAP_PIXEL.clear();
-        LIGHTMAP_PIXEL.put((byte) value).put((byte) value).put((byte) value).put((byte) 255).flip();
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, LIGHTMAP_PIXEL);
+
+        if (value != lastLightmapValue)
+        {
+            LIGHTMAP_PIXEL.clear();
+            LIGHTMAP_PIXEL.put((byte) value).put((byte) value).put((byte) value).put((byte) 255).flip();
+            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, LIGHTMAP_PIXEL);
+            lastLightmapValue = value;
+        }
 
         return schematicLightmapTexture;
     }
@@ -447,10 +528,18 @@ public class PreviewRenderer
                                                        boolean transparentBackground, double cropCenterX, double cropCenterY, double cropHeight,
                                                        float brightness, boolean gammaOverride)
     {
-        java.nio.IntBuffer viewport = org.lwjgl.BufferUtils.createIntBuffer(16);
-        java.nio.IntBuffer scissor = org.lwjgl.BufferUtils.createIntBuffer(16);
-        GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
-        GL11.glGetInteger(GL11.GL_SCISSOR_BOX, scissor);
+        CAPTURE_VIEWPORT.clear();
+        CAPTURE_SCISSOR.clear();
+        GL11.glGetInteger(GL11.GL_VIEWPORT, CAPTURE_VIEWPORT);
+        GL11.glGetInteger(GL11.GL_SCISSOR_BOX, CAPTURE_SCISSOR);
+        int vpX = CAPTURE_VIEWPORT.get(0);
+        int vpY = CAPTURE_VIEWPORT.get(1);
+        int vpW = CAPTURE_VIEWPORT.get(2);
+        int vpH = CAPTURE_VIEWPORT.get(3);
+        int scX = CAPTURE_SCISSOR.get(0);
+        int scY = CAPTURE_SCISSOR.get(1);
+        int scW = CAPTURE_SCISSOR.get(2);
+        int scH = CAPTURE_SCISSOR.get(3);
         boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         int packAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
         int packRowLength = GL11.glGetInteger(GL11.GL_PACK_ROW_LENGTH);
@@ -503,8 +592,8 @@ public class PreviewRenderer
             GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, packSkipRows);
             GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, packSkipPixels);
             Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
-            GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
-            GL11.glScissor(scissor.get(0), scissor.get(1), scissor.get(2), scissor.get(3));
+            GL11.glViewport(vpX, vpY, vpW, vpH);
+            GL11.glScissor(scX, scY, scW, scH);
 
             if (scissorEnabled)
             {
@@ -583,7 +672,7 @@ public class PreviewRenderer
 
     private void sortTranslucentQuads(double targetX, double targetY, double targetZ, double distance, float yRot, float xRot)
     {
-        if (this.translucentBuffer == null)
+        if (this.translucentBuffer == null || this.translucentBuffer.getVertexCount() <= 4)
         {
             return;
         }
@@ -594,11 +683,16 @@ public class PreviewRenderer
         float cameraY = (float) (targetY + distance * Math.sin(pitch));
         float cameraZ = (float) (targetZ + distance * Math.cos(pitch) * Math.cos(yaw));
 
-        if (Float.compare(cameraX, this.sortedCameraX) == 0 &&
-            Float.compare(cameraY, this.sortedCameraY) == 0 &&
-            Float.compare(cameraZ, this.sortedCameraZ) == 0)
+        if (Float.isNaN(this.sortedCameraX) == false)
         {
-            return;
+            float dx = cameraX - this.sortedCameraX;
+            float dy = cameraY - this.sortedCameraY;
+            float dz = cameraZ - this.sortedCameraZ;
+
+            if (dx * dx + dy * dy + dz * dz < TRANSLUCENT_SORT_EPSILON_SQ)
+            {
+                return;
+            }
         }
 
         this.translucentBuffer.sortVertexData(cameraX, cameraY, cameraZ);
@@ -612,23 +706,29 @@ public class PreviewRenderer
     {
         TileEntityRendererDispatcher dispatcher = TileEntityRendererDispatcher.instance;
         int stackDepth = GL11.glGetInteger(GL11.GL_MODELVIEW_STACK_DEPTH);
+        boolean cleanedTessellator = false;
+        boolean teStateDirty = true;
+        boolean prunedAny = false;
 
-        for (BlockPos pos : this.tileEntityPositions)
+        for (int i = 0, count = this.tileEntityPositions.size(); i < count; ++i)
         {
+            BlockPos pos = this.tileEntityPositions.get(i);
+
             if (this.failedTileEntities.contains(pos))
             {
                 continue;
             }
 
-            // End portals enable lighting on return; isolate each following tile model.
-            this.resetTileEntityState();
             IBlockState state = this.access.getBlockState(pos);
 
             if (state.getBlock() instanceof BlockChest)
             {
-                // Lazy model display-list compilation draws through the shared Tessellator;
-                // it throws "Already building!" if anything left it started.
-                finishStrayTessellatorDraw();
+                // Consecutive chests leave GL state clean; only reset initially or after a TESR.
+                if (teStateDirty)
+                {
+                    this.resetTileEntityState();
+                    teStateDirty = false;
+                }
 
                 try
                 {
@@ -637,9 +737,20 @@ public class PreviewRenderer
                 catch (Throwable t)
                 {
                     this.failedTileEntities.add(pos);
+                    prunedAny = true;
+                    teStateDirty = true;
                     this.recoverFromTileEntityFailure(stackDepth);
                 }
 
+                continue;
+            }
+
+            String teId = this.access.getTileEntityId(pos);
+
+            if (teId != null && Boolean.FALSE.equals(HAS_TESR_BY_ID.get(teId)))
+            {
+                this.failedTileEntities.add(pos);
+                prunedAny = true;
                 continue;
             }
 
@@ -647,10 +758,33 @@ public class PreviewRenderer
 
             if (te == null)
             {
+                this.failedTileEntities.add(pos);
+                prunedAny = true;
                 continue;
             }
 
-            finishStrayTessellatorDraw();
+            boolean hasRenderer = dispatcher.getRenderer(te) != null;
+
+            if (teId != null && teId.isEmpty() == false)
+            {
+                HAS_TESR_BY_ID.put(teId, hasRenderer);
+            }
+
+            if (hasRenderer == false)
+            {
+                this.failedTileEntities.add(pos);
+                prunedAny = true;
+                continue;
+            }
+
+            if (cleanedTessellator == false)
+            {
+                finishStrayTessellatorDraw();
+                cleanedTessellator = true;
+            }
+
+            this.resetTileEntityState();
+            teStateDirty = true;
 
             try
             {
@@ -659,8 +793,27 @@ public class PreviewRenderer
             catch (Throwable t)
             {
                 this.failedTileEntities.add(pos);
+                prunedAny = true;
                 this.recoverFromTileEntityFailure(stackDepth);
             }
+        }
+
+        if (prunedAny)
+        {
+            List<BlockPos> remaining = new ArrayList<>(this.tileEntityPositions.size());
+
+            for (int i = 0, count = this.tileEntityPositions.size(); i < count; ++i)
+            {
+                BlockPos pos = this.tileEntityPositions.get(i);
+
+                if (this.failedTileEntities.contains(pos) == false)
+                {
+                    remaining.add(pos);
+                }
+            }
+
+            this.tileEntityPositions = remaining;
+            this.failedTileEntities.clear();
         }
     }
 
@@ -784,9 +937,9 @@ public class PreviewRenderer
     private static final WorldVertexBufferUploader WORLD_UPLOADER = new WorldVertexBufferUploader();
 
     /**
-     * Draws the chest parts straight from their boxes into a private buffer. ModelRenderer.render
-     * compiles a display list through the shared Tessellator, which other mods hook and which
-     * breaks inside this off-screen pass.
+     * Draws the chest parts straight from their boxes into a single reused private buffer.
+     * ModelRenderer.render compiles a display list through the shared Tessellator, which other
+     * mods hook and which breaks inside this off-screen pass.
      */
     private void renderChestModel(ModelChest model)
     {
@@ -812,17 +965,34 @@ public class PreviewRenderer
         if (part.rotateAngleY != 0f) GlStateManager.rotate(part.rotateAngleY * 57.295776f, 0f, 1f, 0f);
         if (part.rotateAngleX != 0f) GlStateManager.rotate(part.rotateAngleX * 57.295776f, 1f, 0f, 0f);
 
-        BufferBuilder buffer = new BufferBuilder(4096);
-        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.OLDMODEL_POSITION_TEX_NORMAL);
+        CHEST_BUFFER.begin(GL11.GL_QUADS, DefaultVertexFormats.OLDMODEL_POSITION_TEX_NORMAL);
 
-        for (ModelBox box : part.cubeList)
+        try
         {
-            box.render(buffer, scale);
-        }
+            for (ModelBox box : part.cubeList)
+            {
+                box.render(CHEST_BUFFER, scale);
+            }
 
-        buffer.finishDrawing();
-        WORLD_UPLOADER.draw(buffer);
-        GlStateManager.popMatrix();
+            CHEST_BUFFER.finishDrawing();
+            WORLD_UPLOADER.draw(CHEST_BUFFER);
+        }
+        catch (Throwable t)
+        {
+            try
+            {
+                CHEST_BUFFER.finishDrawing();
+            }
+            catch (IllegalStateException ignored)
+            {
+            }
+            CHEST_BUFFER.reset();
+            throw t;
+        }
+        finally
+        {
+            GlStateManager.popMatrix();
+        }
     }
 
     private boolean isSameChest(BlockPos pos, BlockChest chest, EnumFacing facing)
@@ -838,6 +1008,7 @@ public class PreviewRenderer
         for (BufferBuilder buffer : this.buildingBuffers.values())
         {
             buffer.finishDrawing();
+            buffer.reset();
         }
 
         this.buildingBuffers.clear();

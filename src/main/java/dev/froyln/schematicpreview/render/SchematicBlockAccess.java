@@ -32,12 +32,13 @@ public class SchematicBlockAccess implements IBlockAccess
     private static final IBlockState AIR = Blocks.AIR.getDefaultState();
     private static final int FULL_BRIGHT_LIGHT = 0xF000F0;
 
-    private final List<RegionEntry> regions = new ArrayList<>();
+    private final RegionEntry[] regions;
     private final BlockPos boxMin;
     private final BlockPos boxMax;
 
     public SchematicBlockAccess(ISchematic schematic)
     {
+        List<RegionEntry> list = new ArrayList<>();
         BlockPos min = null;
         BlockPos max = null;
 
@@ -51,12 +52,13 @@ public class SchematicBlockAccess implements IBlockAccess
             BlockPos regionMin = new BlockPos(minX, minY, minZ);
             BlockPos regionMax = regionMin.add(Math.abs(size.getX()) - 1, Math.abs(size.getY()) - 1, Math.abs(size.getZ()) - 1);
 
-            this.regions.add(new RegionEntry(regionMin, region.getBlockStateContainer(), region.getBlockEntityMap()));
+            list.add(new RegionEntry(regionMin, region.getBlockStateContainer(), region.getBlockEntityMap()));
 
             min = min == null ? regionMin : new BlockPos(Math.min(min.getX(), regionMin.getX()), Math.min(min.getY(), regionMin.getY()), Math.min(min.getZ(), regionMin.getZ()));
             max = max == null ? regionMax : new BlockPos(Math.max(max.getX(), regionMax.getX()), Math.max(max.getY(), regionMax.getY()), Math.max(max.getZ(), regionMax.getZ()));
         }
 
+        this.regions = list.toArray(new RegionEntry[list.size()]);
         this.boxMin = min != null ? min : BlockPos.ORIGIN;
         this.boxMax = max != null ? max : BlockPos.ORIGIN;
     }
@@ -75,39 +77,49 @@ public class SchematicBlockAccess implements IBlockAccess
 
     int getRegionCount()
     {
-        return this.regions.size();
+        return this.regions.length;
     }
 
     BlockPos getRegionMin(int index)
     {
-        return this.regions.get(index).min;
+        return this.regions[index].min;
     }
 
     Vec3i getRegionSize(int index)
     {
-        return this.regions.get(index).container.getSize();
+        return this.regions[index].size;
     }
 
     @Nullable
-    IBlockState getRenderState(int regionIndex, BlockPos pos)
+    IBlockState getRenderState(int regionIndex, int worldX, int worldY, int worldZ, int localX, int localY, int localZ)
     {
         for (int i = 0; i < regionIndex; ++i)
         {
-            if (this.regions.get(i).getBlockState(pos) != null)
+            if (this.regions[i].contains(worldX, worldY, worldZ))
             {
                 return null;
             }
         }
 
-        return this.regions.get(regionIndex).getBlockState(pos);
+        return this.regions[regionIndex].container.getBlockState(localX, localY, localZ);
     }
 
     @Override
     public IBlockState getBlockState(BlockPos pos)
     {
-        for (RegionEntry region : this.regions)
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+
+        if (this.regions.length == 1)
         {
-            IBlockState state = region.getBlockState(pos);
+            IBlockState state = this.regions[0].getBlockState(x, y, z);
+            return state != null ? state : AIR;
+        }
+
+        for (int i = 0; i < this.regions.length; ++i)
+        {
+            IBlockState state = this.regions[i].getBlockState(x, y, z);
 
             if (state != null)
             {
@@ -152,8 +164,10 @@ public class SchematicBlockAccess implements IBlockAccess
     {
         List<BlockPos> positions = new ArrayList<>();
 
-        for (RegionEntry region : this.regions)
+        for (int i = 0; i < this.regions.length; ++i)
         {
+            RegionEntry region = this.regions[i];
+
             for (BlockPos local : region.blockEntities.keySet())
             {
                 positions.add(region.min.add(local));
@@ -163,13 +177,29 @@ public class SchematicBlockAccess implements IBlockAccess
         return positions;
     }
 
+    @Nullable
+    public String getTileEntityId(BlockPos pos)
+    {
+        for (int i = 0; i < this.regions.length; ++i)
+        {
+            NBTTagCompound tag = this.regions[i].getTileEntityTag(pos);
+
+            if (tag != null)
+            {
+                return tag.getString("id");
+            }
+        }
+
+        return null;
+    }
+
     @Override
     @Nullable
     public TileEntity getTileEntity(BlockPos pos)
     {
-        for (RegionEntry region : this.regions)
+        for (int i = 0; i < this.regions.length; ++i)
         {
-            TileEntity te = region.getTileEntity(pos);
+            TileEntity te = this.regions[i].getTileEntity(pos);
 
             if (te != null)
             {
@@ -183,6 +213,13 @@ public class SchematicBlockAccess implements IBlockAccess
     private static final class RegionEntry
     {
         private final BlockPos min;
+        private final int minX;
+        private final int minY;
+        private final int minZ;
+        private final int sizeX;
+        private final int sizeY;
+        private final int sizeZ;
+        private final Vec3i size;
         private final ILitematicaBlockStateContainer container;
         private final java.util.Map<BlockPos, NBTTagCompound> blockEntities;
         private final java.util.Map<BlockPos, TileEntity> createdTileEntities = new java.util.HashMap<>();
@@ -190,19 +227,33 @@ public class SchematicBlockAccess implements IBlockAccess
         RegionEntry(BlockPos min, ILitematicaBlockStateContainer container, java.util.Map<BlockPos, NBTTagCompound> blockEntities)
         {
             this.min = min;
+            this.minX = min.getX();
+            this.minY = min.getY();
+            this.minZ = min.getZ();
+            this.size = container.getSize();
+            this.sizeX = this.size.getX();
+            this.sizeY = this.size.getY();
+            this.sizeZ = this.size.getZ();
             this.container = container;
             this.blockEntities = blockEntities;
         }
 
-        @Nullable
-        IBlockState getBlockState(BlockPos pos)
+        boolean contains(int worldX, int worldY, int worldZ)
         {
-            Vec3i size = this.container.getSize();
-            int x = pos.getX() - this.min.getX();
-            int y = pos.getY() - this.min.getY();
-            int z = pos.getZ() - this.min.getZ();
+            int x = worldX - this.minX;
+            int y = worldY - this.minY;
+            int z = worldZ - this.minZ;
+            return x >= 0 && y >= 0 && z >= 0 && x < this.sizeX && y < this.sizeY && z < this.sizeZ;
+        }
 
-            if (x < 0 || y < 0 || z < 0 || x >= size.getX() || y >= size.getY() || z >= size.getZ())
+        @Nullable
+        IBlockState getBlockState(int worldX, int worldY, int worldZ)
+        {
+            int x = worldX - this.minX;
+            int y = worldY - this.minY;
+            int z = worldZ - this.minZ;
+
+            if (x < 0 || y < 0 || z < 0 || x >= this.sizeX || y >= this.sizeY || z >= this.sizeZ)
             {
                 return null;
             }
@@ -211,8 +262,24 @@ public class SchematicBlockAccess implements IBlockAccess
         }
 
         @Nullable
+        NBTTagCompound getTileEntityTag(BlockPos pos)
+        {
+            if (this.blockEntities.isEmpty() || this.contains(pos.getX(), pos.getY(), pos.getZ()) == false)
+            {
+                return null;
+            }
+
+            return this.blockEntities.get(pos.subtract(this.min));
+        }
+
+        @Nullable
         TileEntity getTileEntity(BlockPos pos)
         {
+            if (this.blockEntities.isEmpty() || this.contains(pos.getX(), pos.getY(), pos.getZ()) == false)
+            {
+                return null;
+            }
+
             if (this.createdTileEntities.containsKey(pos))
             {
                 return this.createdTileEntities.get(pos);

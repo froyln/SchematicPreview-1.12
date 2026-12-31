@@ -14,7 +14,7 @@ import fi.dy.masa.malilib.render.text.StyledTextLine;
 import fi.dy.masa.malilib.render.text.TextRenderer;
 import fi.dy.masa.malilib.util.StringUtils;
 
-/** FBO-blit and placeholder helpers shared by {@code PreviewWidget} and {@code PreviewCache}. */
+/** FBO-blit, 2D texture-blit, and placeholder helpers shared by {@code PreviewWidget} and {@code PreviewCache}. */
 public final class PreviewRenderUtils
 {
     private PreviewRenderUtils()
@@ -29,19 +29,29 @@ public final class PreviewRenderUtils
 
     /**
      * Blits only the {@code (usedWidth, usedHeight)} sub-rectangle of {@code fbo} that was
-     * rendered into - for the shared grow-only FBO, which can be larger than the viewport.
+     * rendered into - for a shared grow-only FBO, which can be larger than the viewport.
      */
     public static void blitFramebuffer(Framebuffer fbo, int x, int y, int width, int height, int usedWidth, int usedHeight, float z)
+    {
+        double maxU = usedWidth / (double) fbo.framebufferWidth;
+        double maxV = usedHeight / (double) fbo.framebufferHeight;
+        blitTexture(fbo.framebufferTexture, x, y, width, height, maxU, maxV, z);
+    }
+
+    /** Blits a bottom-left-origin GL color texture (e.g., copied from an FBO) at {@code (x, y, width, height)}. */
+    public static void blitTexture(int textureId, int x, int y, int width, int height, float z)
+    {
+        blitTexture(textureId, x, y, width, height, 1.0, 1.0, z);
+    }
+
+    private static void blitTexture(int textureId, int x, int y, int width, int height, double maxU, double maxV, float z)
     {
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
                                             GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
         GlStateManager.color(1f, 1f, 1f, 1f);
         GlStateManager.enableTexture2D();
-        GlStateManager.bindTexture(fbo.framebufferTexture);
-
-        double maxU = usedWidth / (double) fbo.framebufferWidth;
-        double maxV = usedHeight / (double) fbo.framebufferHeight;
+        GlStateManager.bindTexture(textureId);
 
         Tessellator tessellator = Tessellator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();

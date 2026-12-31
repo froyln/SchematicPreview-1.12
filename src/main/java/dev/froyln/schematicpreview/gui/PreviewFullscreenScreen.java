@@ -125,6 +125,11 @@ public class PreviewFullscreenScreen extends BaseScreen
     private boolean gifResultReported;
     @Nullable private Runnable pendingThumbnailConfirmation;
     private String statusMessage = "";
+    private InteractableWidget[] lockableWidgets;
+    private List<InteractableWidget> cachedPanelWidgets;
+    private int lastTitleWidth = -1;
+    @Nullable private StyledTextLine cachedClampedTitle;
+    @Nullable private String lastStatusText;
 
     public PreviewFullscreenScreen(Path path)
     {
@@ -344,6 +349,18 @@ public class PreviewFullscreenScreen extends BaseScreen
         this.addWidget(this.lightingHeader);
         this.addWidget(this.exportHeader);
 
+        this.lockableWidgets = new InteractableWidget[] {
+                this.rotationButton, this.directionButton,
+                this.speedSlider, this.speedField, this.brightnessSlider, this.brightnessField, this.gammaButton,
+                this.resetLightingButton, this.widthField, this.heightField, this.fpsField, this.durationField,
+                this.cropWidthField, this.cropHeightField, this.thumbnailButton, this.saveButton,
+                this.copyButton
+        };
+        this.cachedPanelWidgets = this.buildPanelWidgets();
+        this.lastTitleWidth = -1;
+        this.cachedClampedTitle = null;
+        this.lastStatusText = null;
+
         this.positionButtons();
     }
 
@@ -450,11 +467,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         this.gifButton.setEnabled(this.isGifExportEnabled());
         GifExportJob runningJob = this.widget != null ? this.widget.getGifExport() : null;
         boolean settingsLocked = runningJob != null && runningJob.isFinished() == false;
-        for (InteractableWidget widget : new InteractableWidget[] { this.rotationButton, this.directionButton,
-                this.speedSlider, this.speedField, this.brightnessSlider, this.brightnessField, this.gammaButton,
-                this.resetLightingButton, this.widthField, this.heightField, this.fpsField, this.durationField,
-                this.cropWidthField, this.cropHeightField, this.thumbnailButton, this.saveButton,
-                this.copyButton }) widget.setEnabled(settingsLocked == false);
+        for (InteractableWidget widget : this.lockableWidgets) widget.setEnabled(settingsLocked == false);
         this.resetCropButton.setEnabled(settingsLocked == false && this.widget != null && this.widget.hasCropSelection());
         for (GenericButton button : this.viewButtons) button.setEnabled(settingsLocked == false);
         for (GenericButton button : this.framingButtons) button.setEnabled(settingsLocked == false);
@@ -485,9 +498,13 @@ public class PreviewFullscreenScreen extends BaseScreen
             this.parkPanelContentWidgets();
             int titleX = panelX + 12;
             int titleWidth = Math.max(16, this.toggleButton.getX() - titleX - 6);
-            StyledTextLine clampedTitle = StyledTextUtils.clampStyledTextToMaxWidth(
-                    StyledTextLine.raw(this.path.getFileName().toString()), titleWidth, LeftRight.RIGHT, "...");
-            this.titleLabel.setLabelStyledTextLines(clampedTitle);
+            if (titleWidth != this.lastTitleWidth || this.cachedClampedTitle == null)
+            {
+                this.lastTitleWidth = titleWidth;
+                this.cachedClampedTitle = StyledTextUtils.clampStyledTextToMaxWidth(
+                        StyledTextLine.raw(this.path.getFileName().toString()), titleWidth, LeftRight.RIGHT, "...");
+                this.titleLabel.setLabelStyledTextLines(this.cachedClampedTitle);
+            }
             this.titleLabel.setPositionAndSize(titleX, headerY + labelYOffset, titleWidth, LABEL_HEIGHT);
 
             int hintWidth = Math.max(0, panelX - (this.getX() + 6) - 6);
@@ -899,6 +916,11 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private List<InteractableWidget> getPanelWidgets()
     {
+        return this.cachedPanelWidgets != null ? this.cachedPanelWidgets : this.buildPanelWidgets();
+    }
+
+    private List<InteractableWidget> buildPanelWidgets()
+    {
         List<InteractableWidget> widgets = new ArrayList<>();
         Collections.addAll(widgets, this.viewButtons);
         Collections.addAll(widgets, this.framingButtons);
@@ -1162,7 +1184,11 @@ public class PreviewFullscreenScreen extends BaseScreen
             double effectiveDuration = GifCaptureMath.durationCentiseconds(this.captureFps, frames) / 100.0;
             status = StringUtils.translate("schematicpreview.status.gif_ready", frames, effectiveDuration);
         }
-        this.statusLabel.setLabelStyledTextLines(StyledTextLine.of(status));
+        if (status.equals(this.lastStatusText) == false)
+        {
+            this.lastStatusText = status;
+            this.statusLabel.setLabelStyledTextLines(StyledTextLine.of(status));
+        }
     }
 
     private void setFieldValue(BaseTextFieldWidget field, String value)
@@ -1480,9 +1506,7 @@ public class PreviewFullscreenScreen extends BaseScreen
 
     private void onSave()
     {
-        this.requestSizedImage(image -> {
-            File file = ScreenshotUtil.save(image, this.path);
-
+        this.requestSizedImage(image -> ScreenshotUtil.saveAsync(image, this.path, file -> {
             if (file != null)
             {
                 MessageDispatcher.success().translate("schematicpreview.message.screenshot_saved", file.getName());
@@ -1491,7 +1515,7 @@ public class PreviewFullscreenScreen extends BaseScreen
             {
                 MessageDispatcher.error().translate("schematicpreview.message.screenshot_failed");
             }
-        });
+        }));
     }
 
     private void onCopy()

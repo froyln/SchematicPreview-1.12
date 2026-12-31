@@ -43,10 +43,44 @@ public class SchematicThumbnailReaderCheck
 
             writeFixture(file, true, 3);
             assert SchematicThumbnailReader.read(file) == null;
+
+            writeVolumeFixture(file, new int[][] { { 10, 20, -30 }, { 5, 5, 5 } });
+            assert SchematicThumbnailReader.exceedsLitematicVolume(file, 6125L, () -> false) == false;
+            assert SchematicThumbnailReader.exceedsLitematicVolume(file, 6124L, () -> false) == true;
+            assert SchematicThumbnailReader.exceedsLitematicVolume(file, 100L, () -> false) == true;
+
+            writeVolumeFixture(file, new int[][] { { 2000, 2000, 2000 } });
+            assert SchematicThumbnailReader.exceedsLitematicVolume(file, 125000L, () -> false) == true;
         }
         finally
         {
             Files.deleteIfExists(file);
+        }
+    }
+
+    private static void writeVolumeFixture(Path file, int[][] regionSizes) throws Exception
+    {
+        try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(file))))
+        {
+            out.writeByte(10);
+            out.writeUTF("");
+            out.writeByte(10);
+            out.writeUTF("Regions");
+            for (int i = 0; i < regionSizes.length; ++i)
+            {
+                out.writeByte(10);
+                out.writeUTF("Region" + i);
+                out.writeByte(10);
+                out.writeUTF("Size");
+                out.writeByte(3); out.writeUTF("x"); out.writeInt(regionSizes[i][0]);
+                out.writeByte(3); out.writeUTF("y"); out.writeInt(regionSizes[i][1]);
+                out.writeByte(3); out.writeUTF("z"); out.writeInt(regionSizes[i][2]);
+                out.writeByte(0);
+                out.writeByte(12); out.writeUTF("BlockStates"); out.writeInt(2); out.writeLong(1L); out.writeLong(2L);
+                out.writeByte(0);
+            }
+            out.writeByte(0);
+            out.writeByte(0);
         }
     }
 

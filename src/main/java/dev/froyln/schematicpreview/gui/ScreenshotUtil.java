@@ -35,6 +35,25 @@ public final class ScreenshotUtil
     {
     }
 
+    public static void saveAsync(BufferedImage image, Path schematicPath, Consumer<File> onComplete)
+    {
+        Thread worker = new Thread(() -> {
+            File saved = null;
+
+            try
+            {
+                saved = save(image, schematicPath);
+            }
+            finally
+            {
+                File result = saved;
+                Minecraft.getMinecraft().addScheduledTask(() -> onComplete.accept(result));
+            }
+        }, "SchematicPreview-SavePNG");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
     @Nullable
     public static File save(BufferedImage image, Path schematicPath)
     {

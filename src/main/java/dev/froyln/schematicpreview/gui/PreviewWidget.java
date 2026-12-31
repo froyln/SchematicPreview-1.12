@@ -66,6 +66,9 @@ public class PreviewWidget extends InteractableWidget
     private int lastFitWidth;
     private int lastFitHeight;
     @Nullable private PreviewRenderer previewRenderer;
+    private boolean fboRendered;
+    private long lastRenderSignature;
+    private int lastRendererIdentity;
     private boolean autoRotate;
     private double rotationSpeed = 30.0;
     private int rotationDirection = 1;
@@ -153,6 +156,16 @@ public class PreviewWidget extends InteractableWidget
         this.path = path;
         this.sidePanelWidget = sidePanelWidget;
         this.fullscreenButtonOnly = fullscreenButtonOnly;
+    }
+
+    public Path getPath()
+    {
+        return this.path;
+    }
+
+    public boolean isFullscreenButtonOnly()
+    {
+        return this.fullscreenButtonOnly;
     }
 
     private boolean isButtonOnlyMode()
@@ -542,6 +555,7 @@ public class PreviewWidget extends InteractableWidget
             {
                 this.fbo.deleteFramebuffer();
                 this.fbo = null;
+                this.fboRendered = false;
             }
 
             this.renderOverlayButtons(x, y, ctx);
@@ -562,30 +576,34 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
-        CompletableFuture<ISchematic> future = PreviewCache.getSchematic(this.path);
+        CompletableFuture<PreviewCache.LoadedSchematic> future = PreviewCache.getLoadedSchematic(this.path);
 
         if (future.isDone() == false)
         {
             PreviewRenderUtils.renderPlaceholder(x, y, width, height, z, "schematicpreview.label.preview.loading", ctx);
+            this.renderOverlayButtons(x, y, ctx);
             return;
         }
 
-        ISchematic schematic = future.getNow(null);
+        PreviewCache.LoadedSchematic loaded = future.getNow(null);
 
-        if (schematic == null)
+        if (loaded == null || loaded.schematic == null)
         {
-            PreviewRenderUtils.renderPlaceholder(x, y, width, height, z, "schematicpreview.label.preview.invalid", ctx);
+            String key = loaded != null && loaded.tooLarge
+                    ? "schematicpreview.label.preview.too_large"
+                    : "schematicpreview.label.preview.invalid";
+            PreviewRenderUtils.renderPlaceholder(x, y, width, height, z, key, ctx);
             return;
         }
 
-        // Ignores previewMaxVolume, but geometry sits in direct memory until upload.
-        if (PreviewCache.getBlockCount(schematic) > Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue())
+        // Uses off-thread computed block count so large schematics never stall the render thread.
+        if (loaded.blockCount > Configs.Preview.PREVIEW_MAX_BLOCKS.getIntegerValue())
         {
             PreviewRenderUtils.renderPlaceholder(x, y, width, height, z, "schematicpreview.label.preview.too_large", ctx);
             return;
         }
 
-        PreviewRenderer renderer = PreviewCache.getRenderer(this.path, schematic);
+        PreviewRenderer renderer = PreviewCache.getRenderer(this.path, loaded.schematic);
         this.previewRenderer = renderer;
 
         if (this.cameraInitialized == false)
@@ -610,7 +628,13 @@ public class PreviewWidget extends InteractableWidget
             this.cameraInitialized = true;
         }
 
-        renderer.tick();
+        if (PreviewCache.tickPriorityRenderer(renderer) == false)
+        {
+            PreviewRenderUtils.renderPlaceholder(x, y, width, height, z, "schematicpreview.label.preview.loading", ctx);
+            this.renderOverlayButtons(x, y, ctx);
+            return;
+        }
+
         this.advanceAutoRotation();
 
         this.drawSceneToFbo(width, height, renderer);
@@ -700,9 +724,8 @@ public class PreviewWidget extends InteractableWidget
 
             this.fbo = new Framebuffer(texWidth, texHeight, true);
             this.fbo.setFramebufferFilter(GL11.GL_NEAREST);
+            this.fboRendered = false;
         }
-
-        this.fbo.bindFramebuffer(true);
 
         double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
 
@@ -713,17 +736,56 @@ public class PreviewWidget extends InteractableWidget
         }
 
         boolean fit = this.showFitCapture && this.cropSelecting == false;
+        double renderDistance = fit ? this.defaultDistance : this.distance;
+        double renderTargetX = fit ? this.centerX : this.targetX;
+        double renderTargetY = fit ? this.centerY : this.targetY;
+        double renderTargetZ = fit ? this.centerZ : this.targetZ;
+        boolean renderTileEntities = Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue();
+        float effectiveBrightness = this.sidePanelWidget ? 15f : this.brightness;
+        boolean effectiveGamma = this.sidePanelWidget == false && this.gammaOverride;
+        int rendererId = System.identityHashCode(renderer);
+        long signature = computeRenderSignature(texWidth, texHeight, fov, this.yRot, this.xRot,
+                renderDistance, renderTargetX, renderTargetY, renderTargetZ,
+                renderTileEntities, effectiveBrightness, effectiveGamma);
+
+        if (this.fboRendered && this.lastRenderSignature == signature && this.lastRendererIdentity == rendererId)
+        {
+            return;
+        }
+
+        this.fbo.bindFramebuffer(true);
+
         try
         {
-            renderer.draw(texWidth, texHeight, fov, this.yRot, this.xRot, fit ? this.defaultDistance : this.distance,
-                          fit ? this.centerX : this.targetX, fit ? this.centerY : this.targetY, fit ? this.centerZ : this.targetZ,
-                          Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), false,
-                          this.sidePanelWidget ? 15f : this.brightness, this.sidePanelWidget == false && this.gammaOverride);
+            renderer.draw(texWidth, texHeight, fov, this.yRot, this.xRot, renderDistance,
+                          renderTargetX, renderTargetY, renderTargetZ,
+                          renderTileEntities, false,
+                          effectiveBrightness, effectiveGamma);
+            this.fboRendered = true;
+            this.lastRenderSignature = signature;
+            this.lastRendererIdentity = rendererId;
         }
         finally
         {
             this.mc.getFramebuffer().bindFramebuffer(true);
         }
+    }
+
+    private static long computeRenderSignature(int texWidth, int texHeight, double fov, float yRot, float xRot,
+                                               double distance, double targetX, double targetY, double targetZ,
+                                               boolean renderTileEntities, float brightness, boolean gammaOverride)
+    {
+        long hash = 31L * texWidth + texHeight;
+        hash = 31L * hash + Double.doubleToLongBits(fov);
+        hash = 31L * hash + Float.floatToIntBits(yRot);
+        hash = 31L * hash + Float.floatToIntBits(xRot);
+        hash = 31L * hash + Double.doubleToLongBits(distance);
+        hash = 31L * hash + Double.doubleToLongBits(targetX);
+        hash = 31L * hash + Double.doubleToLongBits(targetY);
+        hash = 31L * hash + Double.doubleToLongBits(targetZ);
+        hash = 31L * hash + Float.floatToIntBits(brightness);
+        hash = 31L * hash + (renderTileEntities ? 1L : 0L);
+        return 31L * hash + (gammaOverride ? 1L : 0L);
     }
 
     private void renderOverlayButtons(int x, int y, ScreenContext ctx)
@@ -840,8 +902,15 @@ public class PreviewWidget extends InteractableWidget
     @Nullable
     public ISchematic getSchematic()
     {
-        CompletableFuture<ISchematic> future = PreviewCache.getSchematic(this.path);
-        return future.isDone() ? future.getNow(null) : null;
+        CompletableFuture<PreviewCache.LoadedSchematic> future = PreviewCache.getLoadedSchematic(this.path);
+
+        if (future.isDone() == false)
+        {
+            return null;
+        }
+
+        PreviewCache.LoadedSchematic loaded = future.getNow(null);
+        return loaded != null ? loaded.schematic : null;
     }
 
     @Nullable
@@ -1256,5 +1325,7 @@ public class PreviewWidget extends InteractableWidget
             this.fbo.deleteFramebuffer();
             this.fbo = null;
         }
+
+        this.fboRendered = false;
     }
 }

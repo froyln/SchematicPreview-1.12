@@ -12,6 +12,9 @@ import fi.dy.masa.malilib.input.Hotkey;
 import fi.dy.masa.malilib.input.HotkeyCategory;
 import fi.dy.masa.malilib.input.HotkeyProvider;
 import fi.dy.masa.malilib.registry.Registry;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.IReloadableResourceManager;
+import net.minecraft.client.resources.IResourceManager;
 import dev.froyln.schematicpreview.config.ConfigScreen;
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.data.DirectoryIconStore;
@@ -51,6 +54,24 @@ public class InitHandler implements InitializationHandler
         });
 
         Registry.TICK_EVENT_DISPATCHER.registerClientTickHandler(PreviewCache::tickClose);
+
+        IResourceManager resourceManager = Minecraft.getMinecraft().getResourceManager();
+
+        if (resourceManager instanceof IReloadableResourceManager)
+        {
+            ((IReloadableResourceManager) resourceManager).registerReloadListener(ignored -> {
+                Minecraft mc = Minecraft.getMinecraft();
+
+                if (mc.isCallingFromMinecraftThread())
+                {
+                    PreviewCache.onResourceReload();
+                }
+                else
+                {
+                    mc.addScheduledTask(PreviewCache::onResourceReload);
+                }
+            });
+        }
 
         Configs.Generic.OPEN_CONFIG_SCREEN.setHotkeyCallback((action, key) -> {
             BaseScreen.openScreen(ConfigScreen.create());

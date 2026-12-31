@@ -39,6 +39,7 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
     private final DirectoryEntryType entryType;
     @Nullable private final DirectoryIconStore.Entry iconEntry;
     @Nullable private final Item customIconItem;
+    @Nullable private final ItemStack customIconStack;
     @Nullable private final Icon fallbackIcon;
     private final boolean wantsDirectoryPreview;
     private final boolean showBigVisual;
@@ -54,6 +55,7 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         this.entryType = entry.getType();
         this.iconEntry = this.entryType == DirectoryEntryType.DIRECTORY ? DirectoryIconStore.get(entry.getFullPath()) : null;
         this.customIconItem = this.iconEntry != null ? Item.getByNameOrId(this.iconEntry.itemId) : null;
+        this.customIconStack = this.customIconItem != null ? new ItemStack(this.customIconItem) : null;
         this.fallbackIcon = this.getIcon();
 
         this.wantsDirectoryPreview = this.entryType == DirectoryEntryType.DIRECTORY && previewType.hasPreview() &&
@@ -218,12 +220,12 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
             }
         }
 
-        if (this.customIconItem == null || this.iconEntry == null)
+        if (this.customIconStack == null || this.iconEntry == null)
         {
             return drew;
         }
 
-        ItemStack stack = new ItemStack(this.customIconItem);
+        ItemStack stack = this.customIconStack;
 
         if (this.iconEntry.position == IconPosition.CENTER || (this.previewType.isTile() && this.iconEntry.position == IconPosition.DEFAULT))
         {
