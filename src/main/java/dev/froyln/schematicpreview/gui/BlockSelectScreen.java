@@ -80,6 +80,7 @@ public class BlockSelectScreen extends BaseListScreen<DataListWidget<ItemStack>>
             super(data, constructData);
 
             this.onPick = onPick;
+            this.canReceiveMouseClicks = true;
             this.iconWidget = new ItemStackWidget(data);
             this.setText(StyledTextLine.unParsed(data.getHoverName()));
             this.getTextOffset().setXOffset(22);

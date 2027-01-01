@@ -1032,7 +1032,10 @@ public class PreviewFullscreenScreen extends BaseScreen
         public void setRelativeValue(double value)
         {
             double raw = this.min + Math.max(0, Math.min(1, value)) * (this.max - this.min);
-            this.setter.accept(Math.max(this.min, Math.min(this.max, Math.round(raw / this.step) * this.step)));
+            double stepped = Math.round(raw / this.step) * this.step;
+            // Without this, 1552 * 0.1 shows up in the text field as 155.20000000000002
+            stepped = Math.round(stepped * 1000.0) / 1000.0;
+            this.setter.accept(Math.max(this.min, Math.min(this.max, stepped)));
         }
         public StyledTextLine getDisplayText() { return StyledTextLine.EMPTY; }
         public void updateDisplayText() {}

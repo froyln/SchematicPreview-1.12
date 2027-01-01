@@ -284,6 +284,7 @@ public class ItemSelectScreen extends BaseListScreen<DataListWidget<ItemSelectSc
             super(data, constructData);
 
             this.onPick = onPick;
+            this.canReceiveMouseClicks = true;
             this.iconWidget = new ItemStackWidget(data.stack);
             this.setText(data.displayLabel);
             this.getTextOffset().setXOffset(22);

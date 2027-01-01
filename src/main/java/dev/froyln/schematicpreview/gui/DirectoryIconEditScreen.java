@@ -33,11 +33,12 @@ public class DirectoryIconEditScreen extends BaseTextInputScreen
         DirectoryIconStore.Entry existing = DirectoryIconStore.get(directory);
         this.position = existing != null ? existing.position : IconPosition.DEFAULT;
 
-        this.textField.setTextValidator(new ItemIdValidator());
-        this.setLabelText("schematicpreview.gui.change_directory_icon");
-
+        // Before setLabelText(), which already lays out the widgets
         this.positionButton = GenericButton.create(20, this::getPositionButtonLabel, this::cyclePosition);
         this.positionButton.setAutomaticWidth(false);
+
+        this.textField.setTextValidator(new ItemIdValidator());
+        this.setLabelText("schematicpreview.gui.change_directory_icon");
     }
 
     @Override

@@ -153,6 +153,12 @@ public class PreviewWidget extends InteractableWidget
         this.path = path;
         this.sidePanelWidget = sidePanelWidget;
         this.fullscreenButtonOnly = fullscreenButtonOnly;
+        // MaLiLib only sends mouse events to the widgets that ask for them
+        this.canReceiveMouseClicks = true;
+        this.canReceiveMouseScrolls = true;
+        this.canReceiveMouseMoves = true;
+        // So that a drag also ends when the button is released outside the preview
+        this.setShouldReceiveOutsideClicks(true);
     }
 
     public Path getPath()
