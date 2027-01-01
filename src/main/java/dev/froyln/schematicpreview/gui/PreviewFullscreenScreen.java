@@ -1,5 +1,6 @@
 package dev.froyln.schematicpreview.gui;
 
+import malilib.render.RenderContext;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
@@ -10,30 +11,28 @@ import java.util.function.Consumer;
 import java.util.HashMap;
 import java.util.Map;
 import javax.annotation.Nullable;
-
+import litematica.schematic.ISchematic;
+import malilib.config.value.HorizontalAlignment;
+import malilib.gui.BaseScreen;
+import malilib.gui.callback.SliderCallbackWithText;
+import malilib.gui.util.ScreenContext;
+import malilib.gui.widget.BaseTextFieldWidget;
+import malilib.gui.widget.DoubleTextFieldWidget;
+import malilib.gui.widget.IntegerTextFieldWidget;
+import malilib.gui.widget.InteractableWidget;
+import malilib.gui.widget.LabelWidget;
+import malilib.gui.widget.ScrollBarWidget;
+import malilib.gui.widget.HorizontalSliderWidget;
+import malilib.gui.widget.button.ButtonActionListener;
+import malilib.gui.widget.button.GenericButton;
+import malilib.input.Keys;
+import malilib.overlay.message.MessageDispatcher;
+import malilib.render.ShapeRenderUtils;
+import malilib.render.text.StyledTextLine;
+import malilib.render.text.StyledTextUtils;
+import malilib.util.StringUtils;
+import malilib.util.data.LeftRight;
 import net.minecraft.util.math.MathHelper;
-
-import fi.dy.masa.malilib.config.value.HorizontalAlignment;
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.util.ScreenContext;
-import fi.dy.masa.malilib.gui.widget.InteractableWidget;
-import fi.dy.masa.malilib.gui.widget.LabelWidget;
-import fi.dy.masa.malilib.gui.widget.DoubleTextFieldWidget;
-import fi.dy.masa.malilib.gui.widget.IntegerTextFieldWidget;
-import fi.dy.masa.malilib.gui.widget.ScrollBarWidget;
-import fi.dy.masa.malilib.gui.widget.SliderWidget;
-import fi.dy.masa.malilib.gui.widget.BaseTextFieldWidget;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-import fi.dy.masa.malilib.gui.widget.button.ButtonActionListener;
-import fi.dy.masa.malilib.gui.callback.SliderCallback;
-import fi.dy.masa.malilib.render.text.StyledTextLine;
-import fi.dy.masa.malilib.render.text.StyledTextUtils;
-import fi.dy.masa.malilib.input.Keys;
-import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
-import fi.dy.masa.malilib.render.ShapeRenderUtils;
-import fi.dy.masa.malilib.util.StringUtils;
-import fi.dy.masa.malilib.util.data.LeftRight;
-import fi.dy.masa.litematica.schematic.ISchematic;
 
 
 /**
@@ -99,8 +98,8 @@ public class PreviewFullscreenScreen extends BaseScreen
     private LabelWidget outputTimes;
     private LabelWidget cropTimes;
     private LabelWidget statusLabel;
-    private SliderWidget speedSlider;
-    private SliderWidget brightnessSlider;
+    private HorizontalSliderWidget speedSlider;
+    private HorizontalSliderWidget brightnessSlider;
     private DoubleTextFieldWidget speedField;
     private DoubleTextFieldWidget brightnessField;
     private DoubleTextFieldWidget durationField;
@@ -438,10 +437,10 @@ public class PreviewFullscreenScreen extends BaseScreen
             int headerDividerY = this.getContentTop() - 4;
             int footerDividerY = this.getPanelFooterTop();
 
-            ShapeRenderUtils.renderRectangle(panelX, top, this.z, panelWidth, height, PANEL_BACKGROUND);
-            ShapeRenderUtils.renderRectangle(panelX, top, this.z + 0.1f, 1, height, PANEL_BORDER);
-            ShapeRenderUtils.renderRectangle(panelX + 1, headerDividerY, this.z + 0.1f, panelWidth - 1, 1, PANEL_DIVIDER);
-            ShapeRenderUtils.renderRectangle(panelX + 1, footerDividerY, this.z + 0.1f, panelWidth - 1, 1, PANEL_DIVIDER);
+            ShapeRenderUtils.renderRectangle(panelX, top, this.z, panelWidth, height, PANEL_BACKGROUND, RenderContext.DUMMY);
+            ShapeRenderUtils.renderRectangle(panelX, top, this.z + 0.1f, 1, height, PANEL_BORDER, RenderContext.DUMMY);
+            ShapeRenderUtils.renderRectangle(panelX + 1, headerDividerY, this.z + 0.1f, panelWidth - 1, 1, PANEL_DIVIDER, RenderContext.DUMMY);
+            ShapeRenderUtils.renderRectangle(panelX + 1, footerDividerY, this.z + 0.1f, panelWidth - 1, 1, PANEL_DIVIDER, RenderContext.DUMMY);
         }
     }
 
@@ -502,8 +501,8 @@ public class PreviewFullscreenScreen extends BaseScreen
             {
                 this.lastTitleWidth = titleWidth;
                 this.cachedClampedTitle = StyledTextUtils.clampStyledTextToMaxWidth(
-                        StyledTextLine.raw(this.path.getFileName().toString()), titleWidth, LeftRight.RIGHT, "...");
-                this.titleLabel.setLabelStyledTextLines(this.cachedClampedTitle);
+                        StyledTextLine.unParsed(this.path.getFileName().toString()), titleWidth, LeftRight.RIGHT, "...");
+                this.titleLabel.setLines(this.cachedClampedTitle);
             }
             this.titleLabel.setPositionAndSize(titleX, headerY + labelYOffset, titleWidth, LABEL_HEIGHT);
 
@@ -872,7 +871,7 @@ public class PreviewFullscreenScreen extends BaseScreen
     }
 
     @Override
-    public boolean onMouseScrolled(int mouseX, int mouseY, double mouseWheelDelta)
+    public boolean onMouseScrolled(int mouseX, int mouseY, double mouseWheelDelta, double horizontalWheelDelta)
     {
         if (this.panelExpanded && this.viewButtons != null &&
             mouseX >= this.getRight() - this.getPanelWidth() && mouseY >= this.getContentTop())
@@ -882,7 +881,7 @@ public class PreviewFullscreenScreen extends BaseScreen
             return true;
         }
 
-        return super.onMouseScrolled(mouseX, mouseY, mouseWheelDelta);
+        return super.onMouseScrolled(mouseX, mouseY, mouseWheelDelta, horizontalWheelDelta);
     }
 
     private int getMaxPanelScroll()
@@ -912,6 +911,12 @@ public class PreviewFullscreenScreen extends BaseScreen
         int available = Math.max(1, this.getScreenWidth() - 80);
         return Math.min(PANEL_WIDTH, Math.max(Math.min(180, available),
                 Math.min(available, (int) (this.getScreenWidth() * 0.40))));
+    }
+
+    private <T extends BaseTextFieldWidget> T addTextField(T field, Consumer<String> listener)
+    {
+        field.setListener(listener);
+        return this.addWidget(field);
     }
 
     private List<InteractableWidget> getPanelWidgets()
@@ -978,7 +983,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         return widgets;
     }
 
-    private final class ValueSlider extends SliderWidget
+    private final class ValueSlider extends HorizontalSliderWidget
     {
         private final ValueSliderCallback valueCallback;
 
@@ -1008,7 +1013,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         }
     }
 
-    private static final class ValueSliderCallback implements SliderCallback
+    private static final class ValueSliderCallback implements SliderCallbackWithText
     {
         private final double min;
         private final double max;
@@ -1187,7 +1192,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         if (status.equals(this.lastStatusText) == false)
         {
             this.lastStatusText = status;
-            this.statusLabel.setLabelStyledTextLines(StyledTextLine.of(status));
+            this.statusLabel.setLines(StyledTextLine.unParsed(status));
         }
     }
 
@@ -1262,10 +1267,10 @@ public class PreviewFullscreenScreen extends BaseScreen
     }
 
     @Override
-    public void drawScreen(int mouseX, int mouseY, float partialTicks)
+    public void render(int mouseX, int mouseY, float partialTicks)
     {
         this.positionButtons();
-        super.drawScreen(mouseX, mouseY, partialTicks);
+        super.render(mouseX, mouseY, partialTicks);
 
         if (this.pendingThumbnailConfirmation != null)
         {
@@ -1361,7 +1366,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         {
             this.revealKeyboardFocus();
 
-            if (this.keyboardFocus instanceof SliderWidget) return true;
+            if (this.keyboardFocus instanceof HorizontalSliderWidget) return true;
             return this.keyboardFocus.tryMouseClick(this.keyboardFocus.getX() + this.keyboardFocus.getWidth() / 2,
                     this.keyboardFocus.getY() + this.keyboardFocus.getHeight() / 2, 0);
         }
@@ -1430,7 +1435,7 @@ public class PreviewFullscreenScreen extends BaseScreen
         {
             ShapeRenderUtils.renderOutlinedRectangle(this.keyboardFocus.getX() - 1, this.keyboardFocus.getY() - 1,
                     this.z + 2, this.keyboardFocus.getWidth() + 2, this.keyboardFocus.getHeight() + 2,
-                    0x00000000, HEADER_COLOR);
+                    0x00000000, HEADER_COLOR, RenderContext.DUMMY);
         }
     }
 
@@ -1560,13 +1565,13 @@ public class PreviewFullscreenScreen extends BaseScreen
     }
 
     @Override
-    public void onGuiClosed()
+    public void removed()
     {
         if (this.widget != null)
         {
             this.widget.close();
         }
 
-        super.onGuiClosed();
+        super.removed();
     }
 }

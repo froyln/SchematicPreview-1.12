@@ -2,8 +2,8 @@ package dev.froyln.schematicpreview.config;
 
 import java.util.Locale;
 import java.util.function.IntUnaryOperator;
-import fi.dy.masa.malilib.config.value.OptionListConfigValue;
-import fi.dy.masa.malilib.util.StringUtils;
+import malilib.config.value.OptionListConfigValue;
+import malilib.util.StringUtils;
 
 public enum PreviewType implements OptionListConfigValue
 {

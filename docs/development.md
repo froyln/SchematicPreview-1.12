@@ -1,5 +1,7 @@
 # SchematicPreview (LiteLoader 1.12.2)
 
+> Written for the LiteLoader version, which is on the `liteloader` branch. The design still applies to the Ornithe version, but class names, versions and build steps here are the old ones. See the README for building.
+
 Client-side Litematica addon for Minecraft 1.12.2 on LiteLoader. It re-implements, from
 scratch, the features of the Fabric mod
 [DimasKama/SchematicPreview](https://github.com/DimasKama/SchematicPreview): live 3D

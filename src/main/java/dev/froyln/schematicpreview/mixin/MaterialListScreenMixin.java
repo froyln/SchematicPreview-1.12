@@ -3,7 +3,16 @@ package dev.froyln.schematicpreview.mixin;
 import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
-
+import litematica.gui.MaterialListScreen;
+import litematica.materials.MaterialListBase;
+import litematica.materials.MaterialListEntry;
+import litematica.materials.MaterialListPlacement;
+import litematica.materials.MaterialListSchematic;
+import litematica.schematic.ISchematic;
+import malilib.gui.BaseScreen;
+import malilib.gui.widget.IntegerEditWidget;
+import malilib.gui.widget.button.GenericButton;
+import malilib.gui.widget.list.DataListWidget;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -11,18 +20,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-import fi.dy.masa.litematica.gui.MaterialListScreen;
-import fi.dy.masa.litematica.materials.MaterialListBase;
-import fi.dy.masa.litematica.materials.MaterialListEntry;
-import fi.dy.masa.litematica.materials.MaterialListPlacement;
-import fi.dy.masa.litematica.materials.MaterialListSchematic;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.widget.IntegerEditWidget;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-import fi.dy.masa.malilib.gui.widget.list.DataListWidget;
-
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.gui.InventoryReplaceScreen;
 import dev.froyln.schematicpreview.gui.ReplaceMaterialListEntryWidget;

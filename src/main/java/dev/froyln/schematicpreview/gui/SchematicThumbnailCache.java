@@ -15,10 +15,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nullable;
-
+import net.minecraft.client.render.texture.TextureUtil;
 import dev.froyln.schematicpreview.materials.SchematicFileRevision;
 import dev.froyln.schematicpreview.render.PreviewRenderUtils;
-import net.minecraft.client.renderer.texture.TextureUtil;
 
 /**
  * Reads Litematica's embedded 2D metadata image off-thread without constructing block
@@ -153,8 +152,8 @@ public final class SchematicThumbnailCache
             }
 
             BufferedImage image = entry.pendingImage;
-            int id = TextureUtil.glGenTextures();
-            TextureUtil.uploadTextureImageAllocate(id, image, false, true);
+            int id = TextureUtil.genTextures();
+            TextureUtil.upload(id, image, false, true);
             entry.textureId = id;
             entry.imageWidth = image.getWidth();
             entry.imageHeight = image.getHeight();
@@ -350,7 +349,7 @@ public final class SchematicThumbnailCache
 
             if (entry.textureId != 0)
             {
-                TextureUtil.deleteTexture(entry.textureId);
+                TextureUtil.deleteTextures(entry.textureId);
                 entry.textureId = 0;
             }
         }

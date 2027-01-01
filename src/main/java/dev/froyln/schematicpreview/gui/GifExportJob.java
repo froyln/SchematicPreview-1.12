@@ -40,7 +40,7 @@ public final class GifExportJob
         this.frameCount = GifCaptureMath.getFrameCount(fps, durationSeconds);
         this.fps = fps;
         String name = ScreenshotUtil.getCaptureStem(schematicPath);
-        Path dir = Minecraft.getMinecraft().gameDir.toPath().resolve("screenshots").resolve("schematicpreview");
+        Path dir = Minecraft.getInstance().gameDir.toPath().resolve("screenshots").resolve("schematicpreview");
         Path candidate = dir.resolve(name + ".gif");
         Path reserved;
         int suffix = 1;

@@ -4,30 +4,27 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import javax.annotation.Nullable;
-
+import litematica.materials.MaterialListBase;
+import litematica.materials.MaterialListSchematic;
+import litematica.schematic.ISchematic;
+import malilib.gui.BaseListScreen;
+import malilib.gui.BaseScreen;
+import malilib.gui.util.ElementOffset;
+import malilib.gui.util.ScreenContext;
+import malilib.gui.widget.ItemStackWidget;
+import malilib.gui.widget.LabelWidget;
+import malilib.gui.widget.button.GenericButton;
+import malilib.gui.widget.list.DataListWidget;
+import malilib.gui.widget.list.entry.BaseDataListEntryWidget;
+import malilib.gui.widget.list.entry.DataListEntryWidgetData;
+import malilib.overlay.message.MessageDispatcher;
+import malilib.render.text.StyledTextLine;
+import malilib.render.text.StyledTextUtils;
+import malilib.render.text.TextStyle;
+import malilib.util.StringUtils;
+import malilib.util.data.LeftRight;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.text.TextFormatting;
-
-import fi.dy.masa.litematica.materials.MaterialListBase;
-import fi.dy.masa.litematica.materials.MaterialListSchematic;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.malilib.gui.BaseListScreen;
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.util.ElementOffset;
-import fi.dy.masa.malilib.gui.util.ScreenContext;
-import fi.dy.masa.malilib.gui.widget.ItemStackWidget;
-import fi.dy.masa.malilib.gui.widget.LabelWidget;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-import fi.dy.masa.malilib.gui.widget.list.DataListWidget;
-import fi.dy.masa.malilib.gui.widget.list.entry.BaseDataListEntryWidget;
-import fi.dy.masa.malilib.gui.widget.list.entry.DataListEntryWidgetData;
-import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
-import fi.dy.masa.malilib.render.text.StyledTextLine;
-import fi.dy.masa.malilib.render.text.StyledTextUtils;
-import fi.dy.masa.malilib.render.text.TextStyle;
-import fi.dy.masa.malilib.util.StringUtils;
-import fi.dy.masa.malilib.util.data.LeftRight;
-
+import net.minecraft.text.Formatting;
 import dev.froyln.schematicpreview.materials.InventoryNbtReplacer;
 import dev.froyln.schematicpreview.materials.InventoryReplacer;
 import dev.froyln.schematicpreview.materials.InventoryReplacer.InventoryItemEntry;
@@ -152,11 +149,11 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
 
         if (availableWidth < this.summaryLabel.getWidth())
         {
-            this.summaryLabel.setVisible(false);
+            // Labels can no longer be hidden, so park it outside the screen
+            this.summaryLabel.setPosition(this.getRight() + 8, this.y - 100);
         }
         else
         {
-            this.summaryLabel.setVisible(true);
             this.summaryLabel.setPosition(this.getRight() - 10 - this.summaryLabel.getWidth(), y + 5);
         }
     }
@@ -181,7 +178,7 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
     {
         if (this.currentEntries.isEmpty())
         {
-            this.summaryLabel.setLabelText("schematicpreview.gui.inventory_replace.empty");
+            this.summaryLabel.translateSetLines("schematicpreview.gui.inventory_replace.empty");
             return;
         }
 
@@ -192,7 +189,7 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
             totalItems += entry.totalItems;
         }
 
-        this.summaryLabel.setLabelText("schematicpreview.gui.inventory_replace.summary",
+        this.summaryLabel.translateSetLines("schematicpreview.gui.inventory_replace.summary",
                 this.currentEntries.size(), totalItems);
     }
 
@@ -226,8 +223,8 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
         }
 
         String targetLabel = customName.isEmpty()
-                ? newStack.getDisplayName()
-                : formatCustomName(customName) + " (" + newStack.getDisplayName() + ")";
+                ? newStack.getHoverName()
+                : formatCustomName(customName) + " (" + newStack.getHoverName() + ")";
         MessageDispatcher.success().translate("schematicpreview.gui.replace_inventory_item.result",
                 result.replacedItems, result.replacedSlots, targetLabel);
     }
@@ -266,7 +263,7 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
     private static List<String> searchTermsFor(InventoryItemEntry entry)
     {
         List<String> terms = new ArrayList<>(4);
-        terms.add(entry.displayStack.getDisplayName());
+        terms.add(entry.displayStack.getHoverName());
         terms.add(entry.baseItemName);
         terms.add(entry.key.itemId);
 
@@ -311,11 +308,11 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
             this.setText(this.fullLabel);
             this.getTextOffset().setXOffset(22);
 
-            this.countText = StyledTextLine.raw(String.valueOf(data.totalItems));
+            this.countText = StyledTextLine.unParsed(String.valueOf(data.totalItems));
             String slotKey = data.slotCount == 1
                     ? "schematicpreview.gui.inventory_replace.slot_single"
                     : "schematicpreview.gui.inventory_replace.slot_plural";
-            this.slotsText = StyledTextLine.rawWithStyle(StringUtils.translate(slotKey, data.slotCount), STYLE_GRAY);
+            this.slotsText = StyledTextLine.unParsedWithStyle(StringUtils.translate(slotKey, data.slotCount), STYLE_GRAY);
 
             this.setHoverStringProvider("inventory_item_info", () -> buildHoverLines(data));
         }
@@ -375,17 +372,17 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
 
             if (customName != null)
             {
-                line = StyledTextLine.rawWithStyle(formatCustomName(customName), STYLE_ITALIC_WHITE)
-                        .append(StyledTextLine.rawWithStyle(" (" + entry.baseItemName + ")", STYLE_GRAY));
+                line = StyledTextLine.unParsedWithStyle(formatCustomName(customName), STYLE_ITALIC_WHITE)
+                        .append(StyledTextLine.unParsedWithStyle(" (" + entry.baseItemName + ")", STYLE_GRAY));
             }
             else
             {
-                line = StyledTextLine.raw(entry.displayStack.getDisplayName());
+                line = StyledTextLine.unParsed(entry.displayStack.getHoverName());
             }
 
             if (entry.key.hasExtraNbt())
             {
-                line = line.append(StyledTextLine.rawWithStyle(" [NBT]", STYLE_DARK_GRAY));
+                line = line.append(StyledTextLine.unParsedWithStyle(" [NBT]", STYLE_DARK_GRAY));
             }
 
             return line;
@@ -399,20 +396,20 @@ public class InventoryReplaceScreen extends BaseListScreen<DataListWidget<Invent
 
             if (customName != null)
             {
-                lines.add(TextFormatting.GRAY +
+                lines.add(Formatting.GRAY +
                         StringUtils.translate("schematicpreview.hover.inventory_replace.custom_name",
-                                formatCustomName(customName)) + TextFormatting.RESET);
+                                formatCustomName(customName)) + Formatting.RESET);
             }
 
             String idLine = entry.key.damage != 0
                     ? entry.key.itemId + ":" + entry.key.damage
                     : entry.key.itemId;
-            lines.add(TextFormatting.DARK_GRAY + idLine + TextFormatting.RESET);
+            lines.add(Formatting.DARK_GRAY + idLine + Formatting.RESET);
 
-            lines.add(TextFormatting.AQUA +
+            lines.add(Formatting.AQUA +
                     StringUtils.translate("schematicpreview.hover.inventory_replace.counts",
                             entry.totalItems, entry.slotCount, entry.holderCount) +
-                    TextFormatting.RESET);
+                    Formatting.RESET);
 
             return lines;
         }

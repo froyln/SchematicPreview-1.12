@@ -1,7 +1,7 @@
-# SchematicPreview for LiteLoader 1.12.2
+# SchematicPreview for Ornithe 1.12.2
 
 A [Litematica](https://github.com/maruohon/litematica) addon for Minecraft 1.12.2 /
-[LiteLoader](https://www.liteloader.com/) that brings the features of the Fabric mod
+[Ornithe](https://ornithemc.net/) that brings the features of the Fabric mod
 [DimasKama/SchematicPreview](https://github.com/DimasKama/SchematicPreview) to 1.12.2,
 re-implemented from scratch:
 
@@ -36,7 +36,7 @@ re-implemented from scratch:
 
 ## Usage
 
-- **Config screen:** `Right Shift + F8` (rebindable) or LiteLoader's mod panel. Tabs Generic /
+- **Config screen:** `Right Shift + F8` (rebindable). Tabs Generic /
   Menu / Preview / Hotkeys.
 - **Side-panel preview:** select a schematic in any Litematica browser. Drag = rotate,
   scroll = zoom, the two buttons in the preview's top-right corner open **fullscreen** and
@@ -78,36 +78,24 @@ Design notes: `docs/development.md`, `docs/port-design.md`.
 | Mod | Version |
 |-----|---------|
 | Minecraft | 1.12.2 |
-| LiteLoader | 1.12.2 |
-| MaLiLib (LiteLoader) | 0.53.0 or 0.54.0 |
-| Litematica (LiteLoader) | 0.31.4 |
+| [Ornithe](https://ornithemc.net/) (Fabric Loader) | 0.19 |
+| [Ornithe Standard Libraries](https://modrinth.com/mod/osl) | 0.16.3 or newer |
+| MaLiLib (Ornithe) | 0.60.2 |
+| Litematica (Ornithe) | 0.40.1 |
 
-MaLiLib and Litematica for 1.12.2 are on [masa's download page](https://masa.dy.fi/mcmods/client_mods/?mcver=1.12.2),
-[Modrinth](https://modrinth.com/mod/litematica/version/0.31.4) and CurseForge.
+MaLiLib and Litematica are on [masa's download page](https://masa.dy.fi/mcmods/client_mods/?mcver=1.12.2).
+
+The LiteLoader version is on the [`liteloader`](../../tree/liteloader) branch and is no longer developed.
 
 ## Building
 
-Toolchain is the same as Litematica 1.12.2: ForgeGradle 2.3 + Gradle 2.14.1 wrapper, **JDK 8**.
+Use JDK 25:
 
 ```bash
-python3 tools/setup-build-deps.py    # once: fetches a pinned JDK 8 into .jdk-cache/ and
-                                      # litematica's .litemod (repacked) into libs/
-export JAVA_HOME=$PWD/.jdk-cache/jdk8u302-b08
-
-./gradlew build                  # first run is slow: downloads + deobfuscates MC 1.12.2
-                                  # → build/libs/schematicpreview-liteloader-1.12.2-<version>.litemod
-./gradlew runClient              # dev client, run dir ./minecraft
+./gradlew build
 ```
 
-**Use the pinned JDK, not your system's JDK 8** if it's a recent build (8u402+): ForgeGradle
-2.3's deobfuscator hits a real `java.util.zip.ZipException` on newer JDK 8 point releases.
-See `docs/development.md` → Gotchas for why, and `tools/setup-build-deps.py` for the fix.
-
-Litematica LiteLoader isn't published to a Maven repo, hence the script — it downloads
-`litematica-liteloader-1.12.2-<version>.litemod` from
-[masa's mod page](https://masa.dy.fi/mcmods/litematica/) and repacks it. Alternative: build
-Litematica from source (`maruohon/litematica`, branch `liteloader_1.12.2`, commit `1db931a6`)
-and publish it to your local Maven.
+The mod is written to `build/libs/schematicpreview-ornithe-1.12.2-<version>.jar`. The build also runs the checks in `tools/`.
 
 ## License
 

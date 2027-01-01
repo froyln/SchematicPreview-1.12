@@ -11,20 +11,19 @@ import java.nio.file.Path;
 import java.util.function.BooleanSupplier;
 import java.util.zip.GZIPInputStream;
 import javax.annotation.Nullable;
-
-import net.minecraft.nbt.NBTBase;
-import net.minecraft.nbt.NBTTagByte;
-import net.minecraft.nbt.NBTTagByteArray;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagDouble;
-import net.minecraft.nbt.NBTTagFloat;
-import net.minecraft.nbt.NBTTagInt;
-import net.minecraft.nbt.NBTTagIntArray;
-import net.minecraft.nbt.NBTTagList;
-import net.minecraft.nbt.NBTTagLong;
-import net.minecraft.nbt.NBTTagLongArray;
-import net.minecraft.nbt.NBTTagShort;
-import net.minecraft.nbt.NBTTagString;
+import net.minecraft.nbt.NbtByte;
+import net.minecraft.nbt.NbtByteArray;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtDouble;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtFloat;
+import net.minecraft.nbt.NbtInt;
+import net.minecraft.nbt.NbtIntArray;
+import net.minecraft.nbt.NbtList;
+import net.minecraft.nbt.NbtLong;
+import net.minecraft.nbt.NbtLongArray;
+import net.minecraft.nbt.NbtShort;
+import net.minecraft.nbt.NbtString;
 
 /**
  * Single-pass cancellable NBT reader that enforces schematic volume limits while streaming,
@@ -45,10 +44,10 @@ public final class CheckedNbtReader
         public static final ReadResult INVALID = new ReadResult(null, false);
         public static final ReadResult TOO_LARGE = new ReadResult(null, true);
 
-        @Nullable public final NBTTagCompound root;
+        @Nullable public final NbtCompound root;
         public final boolean tooLarge;
 
-        private ReadResult(@Nullable NBTTagCompound root, boolean tooLarge)
+        private ReadResult(@Nullable NbtCompound root, boolean tooLarge)
         {
             this.root = root;
             this.tooLarge = tooLarge;
@@ -87,7 +86,7 @@ public final class CheckedNbtReader
 
                 in.readUTF();
                 VolumeGuard guard = maxVolume >= 0L ? new VolumeGuard(maxVolume) : null;
-                NBTTagCompound root = readRootCompound(in, guard);
+                NbtCompound root = readRootCompound(in, guard);
                 return new ReadResult(root, false);
             }
         }
@@ -101,9 +100,9 @@ public final class CheckedNbtReader
         }
     }
 
-    private static NBTTagCompound readRootCompound(DataInputStream in, @Nullable VolumeGuard guard) throws IOException
+    private static NbtCompound readRootCompound(DataInputStream in, @Nullable VolumeGuard guard) throws IOException
     {
-        NBTTagCompound root = new NBTTagCompound();
+        NbtCompound root = new NbtCompound();
         int schemWidth = -1;
         int schemHeight = -1;
         int schemLength = -1;
@@ -123,7 +122,7 @@ public final class CheckedNbtReader
             {
                 if (type == 10 && "Regions".equals(name))
                 {
-                    root.setTag(name, readLitematicRegions(in, guard));
+                    root.put(name, readLitematicRegions(in, guard));
                     continue;
                 }
 
@@ -132,17 +131,17 @@ public final class CheckedNbtReader
                     long maxBytes = "BlockData".equals(name)
                             ? (guard.maxVolume > Long.MAX_VALUE / 4L ? Long.MAX_VALUE : guard.maxVolume * 4L + 16L)
                             : guard.maxVolume + 16L;
-                    root.setTag(name, readCheckedByteArray(in, maxBytes));
+                    root.put(name, readCheckedByteArray(in, maxBytes));
                     continue;
                 }
             }
 
-            NBTBase tag = readPayload(in, type, 1);
-            root.setTag(name, tag);
+            NbtElement tag = readPayload(in, type, 1);
+            root.put(name, tag);
 
             if (guard != null && type == 2)
             {
-                int val = ((NBTTagShort) tag).getShort() & 0xFFFF;
+                int val = ((NbtShort) tag).getShort() & 0xFFFF;
 
                 if ("Width".equals(name))
                 {
@@ -165,9 +164,9 @@ public final class CheckedNbtReader
         }
     }
 
-    private static NBTTagCompound readLitematicRegions(DataInputStream in, VolumeGuard guard) throws IOException
+    private static NbtCompound readLitematicRegions(DataInputStream in, VolumeGuard guard) throws IOException
     {
-        NBTTagCompound regions = new NBTTagCompound();
+        NbtCompound regions = new NbtCompound();
 
         while (true)
         {
@@ -182,18 +181,18 @@ public final class CheckedNbtReader
 
             if (type == 10)
             {
-                regions.setTag(regionName, readLitematicRegion(in, guard));
+                regions.put(regionName, readLitematicRegion(in, guard));
             }
             else
             {
-                regions.setTag(regionName, readPayload(in, type, 2));
+                regions.put(regionName, readPayload(in, type, 2));
             }
         }
     }
 
-    private static NBTTagCompound readLitematicRegion(DataInputStream in, VolumeGuard guard) throws IOException
+    private static NbtCompound readLitematicRegion(DataInputStream in, VolumeGuard guard) throws IOException
     {
-        NBTTagCompound region = new NBTTagCompound();
+        NbtCompound region = new NbtCompound();
 
         while (true)
         {
@@ -208,26 +207,26 @@ public final class CheckedNbtReader
 
             if (type == 10 && "Size".equals(name))
             {
-                NBTTagCompound sizeTag = (NBTTagCompound) readPayload(in, 10, 3);
-                long sx = Math.abs((long) sizeTag.getInteger("x"));
-                long sy = Math.abs((long) sizeTag.getInteger("y"));
-                long sz = Math.abs((long) sizeTag.getInteger("z"));
+                NbtCompound sizeTag = (NbtCompound) readPayload(in, 10, 3);
+                long sx = Math.abs((long) sizeTag.getInt("x"));
+                long sy = Math.abs((long) sizeTag.getInt("y"));
+                long sz = Math.abs((long) sizeTag.getInt("z"));
                 guard.consumeRegionVolume(sx, sy, sz);
-                region.setTag(name, sizeTag);
+                region.put(name, sizeTag);
             }
             else if (type == 12 && "BlockStates".equals(name))
             {
                 // Even at worst-case 64 bits/block, a region within maxVolume needs at most maxVolume longs.
-                region.setTag(name, readCheckedLongArray(in, guard.maxVolume + 16L));
+                region.put(name, readCheckedLongArray(in, guard.maxVolume + 16L));
             }
             else
             {
-                region.setTag(name, readPayload(in, type, 3));
+                region.put(name, readPayload(in, type, 3));
             }
         }
     }
 
-    private static NBTTagByteArray readCheckedByteArray(DataInputStream in, long maxLen) throws IOException
+    private static NbtByteArray readCheckedByteArray(DataInputStream in, long maxLen) throws IOException
     {
         int length = in.readInt();
 
@@ -243,10 +242,10 @@ public final class CheckedNbtReader
 
         byte[] data = new byte[length];
         in.readFully(data);
-        return new NBTTagByteArray(data);
+        return new NbtByteArray(data);
     }
 
-    private static NBTTagLongArray readCheckedLongArray(DataInputStream in, long maxLen) throws IOException
+    private static NbtLongArray readCheckedLongArray(DataInputStream in, long maxLen) throws IOException
     {
         int length = in.readInt();
 
@@ -267,10 +266,10 @@ public final class CheckedNbtReader
             data[i] = in.readLong();
         }
 
-        return new NBTTagLongArray(data);
+        return new NbtLongArray(data);
     }
 
-    private static NBTBase readPayload(DataInputStream in, int type, int depth) throws IOException
+    private static NbtElement readPayload(DataInputStream in, int type, int depth) throws IOException
     {
         if (depth > MAX_DEPTH)
         {
@@ -279,43 +278,43 @@ public final class CheckedNbtReader
 
         switch (type)
         {
-            case 1: return new NBTTagByte(in.readByte());
-            case 2: return new NBTTagShort(in.readShort());
-            case 3: return new NBTTagInt(in.readInt());
-            case 4: return new NBTTagLong(in.readLong());
-            case 5: return new NBTTagFloat(in.readFloat());
-            case 6: return new NBTTagDouble(in.readDouble());
+            case 1: return new NbtByte(in.readByte());
+            case 2: return new NbtShort(in.readShort());
+            case 3: return new NbtInt(in.readInt());
+            case 4: return new NbtLong(in.readLong());
+            case 5: return new NbtFloat(in.readFloat());
+            case 6: return new NbtDouble(in.readDouble());
             case 7:
             {
                 int len = in.readInt();
                 if (len < 0 || len > MAX_NBT_BYTES) throw new IOException("Invalid byte array size");
                 byte[] bytes = new byte[len];
                 in.readFully(bytes);
-                return new NBTTagByteArray(bytes);
+                return new NbtByteArray(bytes);
             }
-            case 8: return new NBTTagString(in.readUTF());
+            case 8: return new NbtString(in.readUTF());
             case 9:
             {
                 int childType = in.readUnsignedByte();
                 int count = in.readInt();
                 if (count < 0 || count > MAX_NBT_BYTES) throw new IOException("Invalid list size");
                 if (childType == 0 && count > 0) throw new IOException("TAG_End list with non-zero count");
-                NBTTagList list = new NBTTagList();
+                NbtList list = new NbtList();
                 for (int i = 0; i < count; ++i)
                 {
-                    list.appendTag(readPayload(in, childType, depth + 1));
+                    list.addElement(readPayload(in, childType, depth + 1));
                 }
                 return list;
             }
             case 10:
             {
-                NBTTagCompound compound = new NBTTagCompound();
+                NbtCompound compound = new NbtCompound();
                 while (true)
                 {
                     int childType = in.readUnsignedByte();
                     if (childType == 0) break;
                     String childName = in.readUTF();
-                    compound.setTag(childName, readPayload(in, childType, depth + 1));
+                    compound.put(childName, readPayload(in, childType, depth + 1));
                 }
                 return compound;
             }
@@ -325,7 +324,7 @@ public final class CheckedNbtReader
                 if (len < 0 || len > MAX_NBT_BYTES / 4L) throw new IOException("Invalid int array size");
                 int[] ints = new int[len];
                 for (int i = 0; i < len; ++i) ints[i] = in.readInt();
-                return new NBTTagIntArray(ints);
+                return new NbtIntArray(ints);
             }
             case 12:
             {
@@ -333,7 +332,7 @@ public final class CheckedNbtReader
                 if (len < 0 || len > MAX_NBT_BYTES / 8L) throw new IOException("Invalid long array size");
                 long[] longs = new long[len];
                 for (int i = 0; i < len; ++i) longs[i] = in.readLong();
-                return new NBTTagLongArray(longs);
+                return new NbtLongArray(longs);
             }
             default:
                 throw new IOException("Unknown NBT tag type: " + type);

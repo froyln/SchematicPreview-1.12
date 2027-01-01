@@ -685,7 +685,7 @@ public final class SmallPreviewDiskCache
 
     private static Path getCacheDir()
     {
-        return Minecraft.getMinecraft().gameDir.toPath()
+        return Minecraft.getInstance().gameDir.toPath()
                 .resolve("cache")
                 .resolve(Reference.MOD_ID)
                 .resolve("entry_previews");

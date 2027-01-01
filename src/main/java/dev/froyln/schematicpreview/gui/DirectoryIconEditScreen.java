@@ -2,15 +2,12 @@ package dev.froyln.schematicpreview.gui;
 
 import java.nio.file.Path;
 import javax.annotation.Nullable;
-
+import malilib.gui.BaseTextInputScreen;
+import malilib.gui.widget.button.GenericButton;
+import malilib.gui.widget.util.TextFieldValidator;
+import malilib.overlay.message.MessageDispatcher;
+import malilib.util.StringUtils;
 import net.minecraft.item.Item;
-
-import fi.dy.masa.malilib.gui.BaseTextInputScreen;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-import fi.dy.masa.malilib.gui.widget.util.TextFieldValidator;
-import fi.dy.masa.malilib.util.StringUtils;
-import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
-
 import dev.froyln.schematicpreview.data.DirectoryIconStore;
 import dev.froyln.schematicpreview.data.IconPosition;
 
@@ -105,7 +102,7 @@ public class DirectoryIconEditScreen extends BaseTextInputScreen
         @Override
         public boolean isValidInput(String text)
         {
-            return text.trim().isEmpty() || Item.getByNameOrId(text.trim()) != null;
+            return text.trim().isEmpty() || Item.byKey(text.trim()) != null;
         }
 
         @Override

@@ -7,9 +7,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.util.function.Predicate;
-
+import malilib.overlay.message.MessageDispatcher;
 import dev.froyln.schematicpreview.util.FilePublication;
-import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
 
 /** Writes beside the destination so a serialization failure leaves the original intact. */
 public final class SchematicFileWriter

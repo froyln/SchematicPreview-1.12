@@ -11,17 +11,14 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.annotation.Nullable;
-
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.ConfirmActionScreen;
-import fi.dy.masa.malilib.gui.util.GuiUtils;
-import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
-
+import litematica.schematic.ISchematic;
+import malilib.gui.BaseScreen;
+import malilib.gui.ConfirmActionScreen;
+import malilib.gui.util.GuiUtils;
+import malilib.overlay.message.MessageDispatcher;
 import net.minecraft.client.Minecraft;
-import net.minecraft.nbt.CompressedStreamTools;
-import net.minecraft.nbt.NBTTagCompound;
-
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtIo;
 import dev.froyln.schematicpreview.materials.SchematicFileRevision;
 import dev.froyln.schematicpreview.materials.SchematicFileWriter;
 import dev.froyln.schematicpreview.render.PreviewCache;
@@ -131,7 +128,7 @@ public final class SchematicThumbnailSaver
             final boolean resultSaved = saved;
             final BasicFileAttributes resultRevision = newRevision;
 
-            Minecraft.getMinecraft().addScheduledTask(() -> {
+            Minecraft.getInstance().execute(() -> {
                 if (resultSaved && resultPixels != null)
                 {
                     schematic.getMetadata().setPreviewImagePixelData(resultPixels);
@@ -157,18 +154,18 @@ public final class SchematicThumbnailSaver
     {
         try (InputStream source = Files.newInputStream(file))
         {
-            NBTTagCompound root = CompressedStreamTools.readCompressed(source);
+            NbtCompound root = NbtIo.readCompressed(source);
 
-            if (root.hasKey("Metadata", 10) == false)
+            if (root.contains("Metadata", 10) == false)
             {
                 return false;
             }
 
-            root.getCompoundTag("Metadata").setIntArray("PreviewImageData", pixels);
+            root.getCompound("Metadata").putIntArray("PreviewImageData", pixels);
 
             try (OutputStream output = Files.newOutputStream(temporary))
             {
-                CompressedStreamTools.writeCompressed(root, output);
+                NbtIo.writeCompressed(root, output);
             }
 
             return true;

@@ -1,9 +1,17 @@
 package dev.froyln.schematicpreview.mixin;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nullable;
-
+import litematica.gui.util.AbstractSchematicInfoCache;
+import litematica.gui.widget.AbstractSchematicInfoWidget;
+import litematica.schematic.ISchematic;
+import malilib.gui.util.ScreenContext;
+import malilib.gui.widget.ContainerWidget;
+import malilib.gui.widget.IconWidget;
+import malilib.gui.widget.LabelWidget;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -12,16 +20,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.client.Minecraft;
-
-import fi.dy.masa.litematica.gui.util.SchematicInfoCache;
-import fi.dy.masa.litematica.gui.widget.SchematicInfoWidget;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.malilib.gui.util.ScreenContext;
-import fi.dy.masa.malilib.gui.widget.ContainerWidget;
-import fi.dy.masa.malilib.gui.widget.IconWidget;
-import fi.dy.masa.malilib.gui.widget.InteractableWidget;
-import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget;
-
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.gui.BrowserSelectionRefresh;
 import dev.froyln.schematicpreview.gui.PreviewWidget;
@@ -35,14 +33,20 @@ import dev.froyln.schematicpreview.render.PreviewRenderUtils;
  * {@code extends ContainerWidget} is the usual trick to reach inherited protected members
  * without shadows.
  */
-@Mixin(SchematicInfoWidget.class)
+@Mixin(AbstractSchematicInfoWidget.class)
 public abstract class SchematicInfoWidgetMixin extends ContainerWidget
 {
-    @Shadow(remap = false) protected SchematicInfoCache infoCache;
-    @Shadow(remap = false) @Nullable protected SchematicInfoCache.SchematicInfo currentInfo;
+    @Shadow(remap = false) @Final protected AbstractSchematicInfoCache<Object> infoCache;
+    @Shadow(remap = false) @Final protected LabelWidget descriptionLabel;
+    @Shadow(remap = false) @Final protected LabelWidget infoTextLabel;
+    @Shadow(remap = false) @Final protected IconWidget iconWidget;
+    @Shadow(remap = false) @Nullable protected AbstractSchematicInfoCache.SchematicInfo currentInfo;
+    @Shadow(remap = false) protected boolean hasDescription;
 
-    @Shadow(remap = false) protected abstract void reCreateSubWidgets();
+    @Shadow(remap = false) protected abstract void onPostSelectionChange();
 
+    /** The file behind {@code currentInfo}, which itself only has the metadata. */
+    @Unique @Nullable private Path schematicpreview_currentPath;
     @Unique private PreviewWidget schematicpreview_previewWidget;
     @Unique @Nullable private Path schematicpreview_pendingPath;
     @Unique @Nullable private CompletableFuture<PreviewCache.LoadedSchematic> schematicpreview_pendingFuture;
@@ -52,52 +56,78 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
         super(width, height);
     }
 
+    /** The entry is a file path in the schematic browsers, and a schematic in the loaded schematics list. */
     @Inject(method = "onSelectionChange", at = @At("HEAD"), cancellable = true, remap = false)
-    private void schematicpreview$asyncSelectionLoad(@Nullable BaseFileBrowserWidget.DirectoryEntry entry, CallbackInfo ci)
+    private void schematicpreview$asyncSelectionLoad(@Nullable Object entry, CallbackInfo ci)
     {
         this.schematicpreview_pendingPath = null;
         this.schematicpreview_pendingFuture = null;
+        this.schematicpreview_currentPath = null;
 
         if (Configs.Generic.ENABLED.getBooleanValue() == false || entry == null)
         {
             return;
         }
 
-        if (entry.getType() != BaseFileBrowserWidget.DirectoryEntryType.FILE)
+        if (entry instanceof ISchematic)
+        {
+            ISchematic schematic = (ISchematic) entry;
+            this.schematicpreview_currentPath = schematic.getFile();
+
+            if (this.schematicpreview_currentPath != null)
+            {
+                PreviewCache.useLoadedSchematic(this.schematicpreview_currentPath, schematic);
+            }
+
+            return;
+        }
+
+        if ((entry instanceof Path) == false)
+        {
+            return;
+        }
+
+        ci.cancel();
+        Path file = (Path) entry;
+
+        if (Files.isRegularFile(file) == false)
         {
             this.currentInfo = null;
-            this.reCreateSubWidgets();
-            ci.cancel();
+            this.onPostSelectionChange();
             return;
         }
 
-        Path file = entry.getFullPath();
         SchematicInfoCacheExt cacheExt = (SchematicInfoCacheExt) this.infoCache;
 
-        if (cacheExt.schematicpreview$hasCachedEntry(file))
+        if (cacheExt.schematicpreview$hasCachedEntry(file) == false)
         {
-            return;
-        }
+            ISchematic cached = PreviewCache.getFreshCachedSchematic(file);
 
-        ISchematic cached = PreviewCache.getFreshCachedSchematic(file);
-
-        if (cached != null)
-        {
-            cacheExt.schematicpreview$putSchematic(file, cached);
-
-            if (cacheExt.schematicpreview$hasCachedEntry(file))
+            if (cached != null)
             {
-                return;
+                cacheExt.schematicpreview$putSchematic(file, cached);
             }
         }
 
-        // Parse off-thread instead of stalling the render thread in SchematicInfoCache.
+        if (cacheExt.schematicpreview$hasCachedEntry(file))
+        {
+            this.schematicpreview$showCachedInfo(file);
+            return;
+        }
+
+        // Parse off-thread instead of stalling the render thread in the info cache.
         this.currentInfo = null;
-        this.schematicpreview$closePreviewWidget();
-        this.clearWidgets();
         this.schematicpreview_pendingPath = file;
         this.schematicpreview_pendingFuture = PreviewCache.getLoadedSchematic(file);
-        ci.cancel();
+        this.onPostSelectionChange();
+    }
+
+    @Unique
+    private void schematicpreview$showCachedInfo(Path file)
+    {
+        this.currentInfo = this.infoCache.getSchematicInfo(file);
+        this.schematicpreview_currentPath = file;
+        this.onPostSelectionChange();
     }
 
     @Override
@@ -140,46 +170,46 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
         ISchematic schematic = loaded != null ? loaded.schematic : null;
         ((SchematicInfoCacheExt) this.infoCache).schematicpreview$putSchematic(path, schematic);
 
-        Minecraft mc = Minecraft.getMinecraft();
+        Minecraft mc = Minecraft.getInstance();
 
-        if (mc.currentScreen instanceof BrowserSelectionRefresh)
+        if (mc.screen instanceof BrowserSelectionRefresh)
         {
-            ((BrowserSelectionRefresh) mc.currentScreen).schematicpreview$refreshSelectionIfMatches(path);
+            ((BrowserSelectionRefresh) mc.screen).schematicpreview$refreshSelectionIfMatches(path);
             return;
         }
 
-        this.currentInfo = this.infoCache.getSchematicInfo(path);
-        this.reCreateSubWidgets();
+        this.schematicpreview$showCachedInfo(path);
     }
 
-    @Inject(method = "reCreateSubWidgets", at = @At("TAIL"), remap = false)
+    @Inject(method = "reAddSubWidgets", at = @At("TAIL"), remap = false)
     private void schematicpreview$addPreview(CallbackInfo ci)
     {
-        if (Configs.Generic.ENABLED.getBooleanValue() == false || this.currentInfo == null)
+        if (this.schematicpreview_previewWidget != null)
+        {
+            this.addWidget(this.schematicpreview_previewWidget);
+        }
+    }
+
+    @Inject(method = "updateSubWidgetPositions", at = @At("TAIL"), remap = false)
+    private void schematicpreview$updatePreview(CallbackInfo ci)
+    {
+        Path file = this.schematicpreview_currentPath;
+
+        if (Configs.Generic.ENABLED.getBooleanValue() == false || this.currentInfo == null || file == null)
         {
             this.schematicpreview$closePreviewWidget();
             return;
         }
 
-        Path file = this.currentInfo.schematic.getFile();
-
-        if (file == null || this.subWidgets.isEmpty())
-        {
-            this.schematicpreview$closePreviewWidget();
-            return;
-        }
-
-        InteractableWidget last = this.subWidgets.get(this.subWidgets.size() - 1);
         boolean wantsLivePreview = Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() &&
-                net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled();
-        boolean hasThumbnail = last instanceof IconWidget && this.subWidgets.size() > 1;
-        InteractableWidget anchor = wantsLivePreview && hasThumbnail ? this.subWidgets.get(this.subWidgets.size() - 2) : last;
+                net.minecraft.client.render.platform.GLX.useFbo();
+        boolean hasThumbnail = this.iconWidget.getIcon() != null;
+        LabelWidget anchor = this.hasDescription ? this.descriptionLabel : this.infoTextLabel;
         int x = this.getX() + 4;
         int y = anchor.getBottom() + 4;
         int width = this.getWidth() - 8;
-        int height = this.getBottom() - y - 4;
-
-        PreviewCache.useLoadedSchematic(file, this.currentInfo.schematic);
+        // Litematica puts its own thumbnail at the bottom of the panel
+        int height = (hasThumbnail ? this.iconWidget.getY() : this.getBottom()) - y - 4;
 
         int widgetX;
         int widgetY;
@@ -189,11 +219,6 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
 
         if (wantsLivePreview && width >= 24 && height >= 24)
         {
-            if (hasThumbnail)
-            {
-                this.removeWidget(last);
-            }
-
             widgetX = x;
             widgetY = y;
             widgetWidth = width;
@@ -208,11 +233,11 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
             widgetHeight = height;
             buttonOnly = true;
         }
-        else if (this.getWidth() >= 20 && this.getHeight() >= 20)
+        else if (this.getWidth() >= 34 && this.getHeight() >= 20)
         {
-            // Only fall back to the panel's top-right corner when there is no room below the
+            // Only fall back to the panel's top-right corner, left of the config button, when there is no room below the
             // metadata / 2D thumbnail (e.g. a very short window).
-            widgetX = this.getRight() - 18;
+            widgetX = this.getRight() - 32;
             widgetY = this.getY() + 2;
             widgetWidth = 16;
             widgetHeight = 16;
@@ -238,7 +263,10 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
             this.schematicpreview_previewWidget = new PreviewWidget(widgetX, widgetY, widgetWidth, widgetHeight, file, true, buttonOnly);
         }
 
-        this.addWidget(this.schematicpreview_previewWidget);
+        if (this.subWidgets.contains(this.schematicpreview_previewWidget) == false)
+        {
+            this.addWidget(this.schematicpreview_previewWidget);
+        }
     }
 
     @Inject(method = "clearCache", at = @At("TAIL"), remap = false)
@@ -257,6 +285,7 @@ public abstract class SchematicInfoWidgetMixin extends ContainerWidget
     {
         if (this.schematicpreview_previewWidget != null)
         {
+            this.removeWidget(this.schematicpreview_previewWidget);
             this.schematicpreview_previewWidget.close();
             this.schematicpreview_previewWidget = null;
         }

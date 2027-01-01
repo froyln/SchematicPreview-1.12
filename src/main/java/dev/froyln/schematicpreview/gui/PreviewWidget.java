@@ -1,35 +1,33 @@
 package dev.froyln.schematicpreview.gui;
 
+import malilib.gui.widget.IconWidget;
+import malilib.render.RenderContext;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
-
+import litematica.schematic.ISchematic;
+import malilib.gui.BaseScreen;
+import malilib.gui.util.ScreenContext;
+import malilib.gui.widget.InteractableWidget;
+import malilib.render.ShapeRenderUtils;
+import malilib.render.text.StyledTextLine;
 import org.lwjgl.opengl.GL11;
-
-import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.client.render.pipeline.RenderTarget;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import com.google.common.collect.ImmutableList;
-
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.util.ScreenContext;
-import fi.dy.masa.malilib.gui.widget.InteractableWidget;
-import fi.dy.masa.malilib.render.ShapeRenderUtils;
-import fi.dy.masa.malilib.render.text.StyledTextLine;
-
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.gui.GifExportJob;
 import dev.froyln.schematicpreview.render.PreviewCache;
 import dev.froyln.schematicpreview.render.PreviewRenderer;
 import dev.froyln.schematicpreview.render.PreviewRenderUtils;
-import fi.dy.masa.litematica.schematic.ISchematic;
 
 /**
  * Live 3D render of a schematic, tessellated and cached by {@link PreviewCache}. Each instance
- * (side panel, fullscreen) owns its own {@link Framebuffer} sized to its own pixel dimensions,
+ * (side panel, fullscreen) owns its own {@link RenderTarget} sized to its own pixel dimensions,
  * and its own camera state; the tessellated geometry itself is shared via the cache.
  */
 public class PreviewWidget extends InteractableWidget
@@ -45,7 +43,7 @@ public class PreviewWidget extends InteractableWidget
     private final Path path;
     private final boolean sidePanelWidget;
     private final boolean fullscreenButtonOnly;
-    @Nullable private Framebuffer fbo;
+    @Nullable private RenderTarget fbo;
 
     private boolean cameraInitialized;
     private float yRot;
@@ -339,12 +337,12 @@ public class PreviewWidget extends InteractableWidget
     {
         if (this.hoveredOverlayButton == 1)
         {
-            return ImmutableList.of(StyledTextLine.translate("schematicpreview.button.fullscreen"));
+            return ImmutableList.of(StyledTextLine.translateFirstLine("schematicpreview.button.fullscreen"));
         }
 
         if (this.hoveredOverlayButton == 2)
         {
-            return ImmutableList.of(StyledTextLine.translate("schematicpreview.button.freecam"));
+            return ImmutableList.of(StyledTextLine.translateFirstLine("schematicpreview.button.freecam"));
         }
 
         return super.getHoverText();
@@ -517,7 +515,7 @@ public class PreviewWidget extends InteractableWidget
     }
 
     @Override
-    protected boolean onMouseScrolled(int mouseX, int mouseY, double mouseWheelDelta)
+    protected boolean onMouseScrolled(int mouseX, int mouseY, double mouseWheelDelta, double horizontalWheelDelta)
     {
         if (this.isButtonOnlyMode())
         {
@@ -552,7 +550,7 @@ public class PreviewWidget extends InteractableWidget
         {
             if (this.fbo != null)
             {
-                this.fbo.deleteFramebuffer();
+                this.fbo.destroyBuffers();
                 this.fbo = null;
                 this.fboRendered = false;
             }
@@ -561,7 +559,7 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
-        if (net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() == false)
+        if (net.minecraft.client.render.platform.GLX.useFbo() == false)
         {
             this.cancelGifExport();
             if (this.pendingCapture != null)
@@ -686,8 +684,8 @@ public class PreviewWidget extends InteractableWidget
         }
 
         boolean sizedCapture = this.captureWidth > 0 && this.captureHeight > 0;
-        int width = sizedCapture ? this.captureWidth : this.fbo.framebufferWidth;
-        int height = sizedCapture ? this.captureHeight : this.fbo.framebufferHeight;
+        int width = sizedCapture ? this.captureWidth : this.fbo.viewWidth;
+        int height = sizedCapture ? this.captureHeight : this.fbo.viewHeight;
         double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
         double distance = sizedCapture && this.captureFit && this.captureCrop == false ? renderer.getDefaultDistance(fov, (double) width / height) : this.distance;
         BufferedImage image;
@@ -713,16 +711,16 @@ public class PreviewWidget extends InteractableWidget
         int texWidth = Math.max(1, width * scale);
         int texHeight = Math.max(1, height * scale);
 
-        if (this.fbo == null || this.fbo.framebufferWidth != texWidth || this.fbo.framebufferHeight != texHeight)
+        if (this.fbo == null || this.fbo.viewWidth != texWidth || this.fbo.viewHeight != texHeight)
         {
             if (this.fbo != null)
             {
-                this.fbo.deleteFramebuffer();
+                this.fbo.destroyBuffers();
                 this.fbo = null;
             }
 
-            this.fbo = new Framebuffer(texWidth, texHeight, true);
-            this.fbo.setFramebufferFilter(GL11.GL_NEAREST);
+            this.fbo = new RenderTarget(texWidth, texHeight, true);
+            this.fbo.setFilterMode(GL11.GL_NEAREST);
             this.fboRendered = false;
         }
 
@@ -754,7 +752,7 @@ public class PreviewWidget extends InteractableWidget
             return;
         }
 
-        this.fbo.bindFramebuffer(true);
+        this.fbo.bindWrite(true);
 
         try
         {
@@ -768,7 +766,7 @@ public class PreviewWidget extends InteractableWidget
         }
         finally
         {
-            this.mc.getFramebuffer().bindFramebuffer(true);
+            this.mc.getRenderTarget().bindWrite(true);
         }
     }
 
@@ -798,15 +796,15 @@ public class PreviewWidget extends InteractableWidget
 
         if (this.sidePanelWidget)
         {
-            ShapeRenderUtils.renderRectangle(this.getFullscreenButtonX(), barY, this.getZ() + 2f, BUTTON_SIZE, BUTTON_SIZE, 0x80000000);
-            SchematicPreviewIcons.FULLSCREEN.renderAt(this.getFullscreenButtonX(), barY, this.getZ() + 2.5f, true, this.isOverFullscreenButton(ctx.mouseX, ctx.mouseY));
+            ShapeRenderUtils.renderRectangle(this.getFullscreenButtonX(), barY, this.getZ() + 2f, BUTTON_SIZE, BUTTON_SIZE, 0x80000000, RenderContext.DUMMY);
+            SchematicPreviewIcons.FULLSCREEN.renderAt(this.getFullscreenButtonX(), barY, this.getZ() + 2.5f, IconWidget.getVariantIndex(true, this.isOverFullscreenButton(ctx.mouseX, ctx.mouseY)), ctx);
         }
 
         if (this.isButtonOnlyMode() == false)
         {
             int freecamColor = this.freecam ? 0xFF3070FF : 0x80000000;
-            ShapeRenderUtils.renderRectangle(this.getFreecamButtonX(), barY, this.getZ() + 2f, BUTTON_SIZE, BUTTON_SIZE, freecamColor);
-            SchematicPreviewIcons.FREECAM.renderAt(this.getFreecamButtonX(), barY, this.getZ() + 2.5f, true, this.isOverFreecamButton(ctx.mouseX, ctx.mouseY));
+            ShapeRenderUtils.renderRectangle(this.getFreecamButtonX(), barY, this.getZ() + 2f, BUTTON_SIZE, BUTTON_SIZE, freecamColor, RenderContext.DUMMY);
+            SchematicPreviewIcons.FREECAM.renderAt(this.getFreecamButtonX(), barY, this.getZ() + 2.5f, IconWidget.getVariantIndex(true, this.isOverFreecamButton(ctx.mouseX, ctx.mouseY)), ctx);
         }
     }
 
@@ -898,7 +896,7 @@ public class PreviewWidget extends InteractableWidget
 
     public boolean isReadyForExport()
     {
-        return net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled() &&
+        return net.minecraft.client.render.platform.GLX.useFbo() &&
                 this.cameraInitialized && this.fbo != null && this.previewRenderer != null && this.previewRenderer.isTessellationDone();
     }
 
@@ -1245,7 +1243,7 @@ public class PreviewWidget extends InteractableWidget
 
         if (this.cropSelecting)
         {
-            ShapeRenderUtils.renderRectangle(left, top, z, frameWidth, frameHeight, 0x303080FF);
+            ShapeRenderUtils.renderRectangle(left, top, z, frameWidth, frameHeight, 0x303080FF, RenderContext.DUMMY);
 
             if (this.outputAspect > 0.0)
             {
@@ -1267,31 +1265,31 @@ public class PreviewWidget extends InteractableWidget
                 {
                     if (outTop >= viewTop && outTop < viewBottom)
                     {
-                        ShapeRenderUtils.renderRectangle(clipLeft, outTop, z + 0.05f, clipRight - clipLeft, 1, 0xFFB0CFFF);
+                        ShapeRenderUtils.renderRectangle(clipLeft, outTop, z + 0.05f, clipRight - clipLeft, 1, 0xFFB0CFFF, RenderContext.DUMMY);
                     }
                     if (outBottom - 1 >= viewTop && outBottom - 1 < viewBottom)
                     {
-                        ShapeRenderUtils.renderRectangle(clipLeft, outBottom - 1, z + 0.05f, clipRight - clipLeft, 1, 0xFFB0CFFF);
+                        ShapeRenderUtils.renderRectangle(clipLeft, outBottom - 1, z + 0.05f, clipRight - clipLeft, 1, 0xFFB0CFFF, RenderContext.DUMMY);
                     }
                 }
                 if (clipBottom > clipTop)
                 {
                     if (outLeft >= viewLeft && outLeft < viewRight)
                     {
-                        ShapeRenderUtils.renderRectangle(outLeft, clipTop, z + 0.05f, 1, clipBottom - clipTop, 0xFFB0CFFF);
+                        ShapeRenderUtils.renderRectangle(outLeft, clipTop, z + 0.05f, 1, clipBottom - clipTop, 0xFFB0CFFF, RenderContext.DUMMY);
                     }
                     if (outRight - 1 >= viewLeft && outRight - 1 < viewRight)
                     {
-                        ShapeRenderUtils.renderRectangle(outRight - 1, clipTop, z + 0.05f, 1, clipBottom - clipTop, 0xFFB0CFFF);
+                        ShapeRenderUtils.renderRectangle(outRight - 1, clipTop, z + 0.05f, 1, clipBottom - clipTop, 0xFFB0CFFF, RenderContext.DUMMY);
                     }
                 }
             }
         }
 
-        ShapeRenderUtils.renderRectangle(left, top, z + 0.1f, frameWidth, 1, 0xFF70A8FF);
-        ShapeRenderUtils.renderRectangle(left, bottom - 1, z + 0.1f, frameWidth, 1, 0xFF70A8FF);
-        ShapeRenderUtils.renderRectangle(left, top, z + 0.1f, 1, frameHeight, 0xFF70A8FF);
-        ShapeRenderUtils.renderRectangle(right - 1, top, z + 0.1f, 1, frameHeight, 0xFF70A8FF);
+        ShapeRenderUtils.renderRectangle(left, top, z + 0.1f, frameWidth, 1, 0xFF70A8FF, RenderContext.DUMMY);
+        ShapeRenderUtils.renderRectangle(left, bottom - 1, z + 0.1f, frameWidth, 1, 0xFF70A8FF, RenderContext.DUMMY);
+        ShapeRenderUtils.renderRectangle(left, top, z + 0.1f, 1, frameHeight, 0xFF70A8FF, RenderContext.DUMMY);
+        ShapeRenderUtils.renderRectangle(right - 1, top, z + 0.1f, 1, frameHeight, 0xFF70A8FF, RenderContext.DUMMY);
 
         if (this.cropSelecting && this.hasCropSelection())
         {
@@ -1308,7 +1306,7 @@ public class PreviewWidget extends InteractableWidget
             {
                 int hx = MathHelper.clamp(handle[0] - half, viewLeft, maxHandleX);
                 int hy = MathHelper.clamp(handle[1] - half, viewTop, maxHandleY);
-                ShapeRenderUtils.renderRectangle(hx, hy, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF);
+                ShapeRenderUtils.renderRectangle(hx, hy, z + 0.2f, CROP_HANDLE_SIZE, CROP_HANDLE_SIZE, 0xFFFFFFFF, RenderContext.DUMMY);
             }
         }
     }
@@ -1325,7 +1323,7 @@ public class PreviewWidget extends InteractableWidget
 
         if (this.fbo != null)
         {
-            this.fbo.deleteFramebuffer();
+            this.fbo.destroyBuffers();
             this.fbo = null;
         }
 

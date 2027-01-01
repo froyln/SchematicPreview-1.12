@@ -4,15 +4,13 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import javax.annotation.Nullable;
-
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.ConfirmActionScreen;
-import fi.dy.masa.malilib.gui.TextInputScreen;
-import fi.dy.masa.malilib.gui.util.GuiUtils;
-import fi.dy.masa.malilib.util.FileNameUtils;
-import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
-
+import litematica.schematic.ISchematic;
+import malilib.gui.BaseScreen;
+import malilib.gui.ConfirmActionScreen;
+import malilib.gui.TextInputScreen;
+import malilib.gui.util.GuiUtils;
+import malilib.overlay.message.MessageDispatcher;
+import malilib.util.FileNameUtils;
 import dev.froyln.schematicpreview.gui.PopupScreenCompat;
 import dev.froyln.schematicpreview.render.PreviewCache;
 

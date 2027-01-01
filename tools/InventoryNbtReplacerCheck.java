@@ -3,8 +3,8 @@ package dev.froyln.schematicpreview.materials;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtList;
 
 public class InventoryNbtReplacerCheck
 {
@@ -21,15 +21,15 @@ public class InventoryNbtReplacerCheck
 
     private static void testFilterHopperSeparatesPlainAndRenamed()
     {
-        NBTTagCompound hopper = new NBTTagCompound();
-        hopper.setString("id", "minecraft:hopper");
-        NBTTagList items = new NBTTagList();
-        items.appendTag(makeSlotItem(0, "minecraft:cobblestone", 41, 0, null));
-        items.appendTag(makeSlotItem(1, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
-        items.appendTag(makeSlotItem(2, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
-        items.appendTag(makeSlotItem(3, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
-        items.appendTag(makeSlotItem(4, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
-        hopper.setTag("Items", items);
+        NbtCompound hopper = new NbtCompound();
+        hopper.putString("id", "minecraft:hopper");
+        NbtList items = new NbtList();
+        items.addElement(makeSlotItem(0, "minecraft:cobblestone", 41, 0, null));
+        items.addElement(makeSlotItem(1, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
+        items.addElement(makeSlotItem(2, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
+        items.addElement(makeSlotItem(3, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
+        items.addElement(makeSlotItem(4, "minecraft:cobblestone", 1, 0, makeNameTag("Filter")));
+        hopper.put("Items", items);
 
         Map<InventoryNbtReplacer.ItemKey, InventoryNbtReplacer.ScanCounts> counts = new LinkedHashMap<>();
         InventoryNbtReplacer.scanBlockEntity(hopper, counts, InventoryNbtReplacer.STRING_ID_RESOLVER);
@@ -59,29 +59,29 @@ public class InventoryNbtReplacerCheck
         assert acc.replacedSlots == 1;
         assert acc.modifiedHolders == 1;
 
-        NBTTagList updated = hopper.getTagList("Items", 10);
-        assert updated.tagCount() == 5;
-        NBTTagCompound slot0 = updated.getCompoundTagAt(0);
+        NbtList updated = hopper.getList("Items", 10);
+        assert updated.size() == 5;
+        NbtCompound slot0 = updated.getCompound(0);
         assert "minecraft:iron_ingot".equals(slot0.getString("id"));
         assert slot0.getByte("Count") == 41;
         assert slot0.getByte("Slot") == 0;
-        assert slot0.hasKey("tag") == false;
+        assert slot0.contains("tag") == false;
 
         for (int i = 1; i <= 4; ++i)
         {
-            NBTTagCompound filler = updated.getCompoundTagAt(i);
+            NbtCompound filler = updated.getCompound(i);
             assert "minecraft:cobblestone".equals(filler.getString("id"));
-            assert "Filter".equals(filler.getCompoundTag("tag").getCompoundTag("display").getString("Name"));
+            assert "Filter".equals(filler.getCompound("tag").getCompound("display").getString("Name"));
         }
     }
 
     private static void testStackClampingAndCustomNameEditing()
     {
-        NBTTagCompound hopper = new NBTTagCompound();
-        NBTTagList items = new NBTTagList();
-        items.appendTag(makeSlotItem(0, "minecraft:stone", 41, 0, null));
-        items.appendTag(makeSlotItem(1, "minecraft:stick", 1, 0, makeNameTag("Filter")));
-        hopper.setTag("Items", items);
+        NbtCompound hopper = new NbtCompound();
+        NbtList items = new NbtList();
+        items.addElement(makeSlotItem(0, "minecraft:stone", 41, 0, null));
+        items.addElement(makeSlotItem(1, "minecraft:stick", 1, 0, makeNameTag("Filter")));
+        hopper.put("Items", items);
 
         // Clamp 41 stone -> 16 ender pearls
         InventoryNbtReplacer.ItemKey stone = new InventoryNbtReplacer.ItemKey("minecraft:stone", (short) 0, null);
@@ -90,49 +90,49 @@ public class InventoryNbtReplacerCheck
         InventoryNbtReplacer.ReplaceAccumulator acc = new InventoryNbtReplacer.ReplaceAccumulator();
         InventoryNbtReplacer.replaceInBlockEntity(hopper, stone, pearl, InventoryNbtReplacer.STRING_ID_RESOLVER, acc);
 
-        assert hopper.getTagList("Items", 10).getCompoundTagAt(0).getByte("Count") == 16;
+        assert hopper.getList("Items", 10).getCompound(0).getByte("Count") == 16;
 
         // Replace renamed stick with space-named potion preserving base NBT
         InventoryNbtReplacer.ItemKey namedStick = new InventoryNbtReplacer.ItemKey("minecraft:stick", (short) 0, makeNameTag("Filter"));
-        NBTTagCompound potionTag = new NBTTagCompound();
-        potionTag.setString("Potion", "minecraft:swiftness");
+        NbtCompound potionTag = new NbtCompound();
+        potionTag.putString("Potion", "minecraft:swiftness");
         InventoryNbtReplacer.ReplacementSpec namedPotion = InventoryNbtReplacer.ReplacementSpec.of(
                 "minecraft:potion", (short) 0, 1, potionTag, " ");
 
         InventoryNbtReplacer.ReplaceAccumulator acc2 = new InventoryNbtReplacer.ReplaceAccumulator();
         InventoryNbtReplacer.replaceInBlockEntity(hopper, namedStick, namedPotion, InventoryNbtReplacer.STRING_ID_RESOLVER, acc2);
 
-        NBTTagCompound slot1 = hopper.getTagList("Items", 10).getCompoundTagAt(1);
+        NbtCompound slot1 = hopper.getList("Items", 10).getCompound(1);
         assert "minecraft:potion".equals(slot1.getString("id"));
-        assert "minecraft:swiftness".equals(slot1.getCompoundTag("tag").getString("Potion"));
-        assert " ".equals(slot1.getCompoundTag("tag").getCompoundTag("display").getString("Name"));
+        assert "minecraft:swiftness".equals(slot1.getCompound("tag").getString("Potion"));
+        assert " ".equals(slot1.getCompound("tag").getCompound("display").getString("Name"));
 
         // Clear custom name from the potion while keeping Potion NBT
         InventoryNbtReplacer.ItemKey namedPotionKey = namedPotion.toItemKey();
         assert namedPotionKey.hasExtraNbt() == true;
         InventoryNbtReplacer.ReplacementSpec plainPotion = InventoryNbtReplacer.ReplacementSpec.of(
-                "minecraft:potion", (short) 0, 1, slot1.getCompoundTag("tag"), "");
+                "minecraft:potion", (short) 0, 1, slot1.getCompound("tag"), "");
         InventoryNbtReplacer.ReplaceAccumulator acc3 = new InventoryNbtReplacer.ReplaceAccumulator();
         InventoryNbtReplacer.replaceInBlockEntity(hopper, namedPotionKey, plainPotion, InventoryNbtReplacer.STRING_ID_RESOLVER, acc3);
 
-        NBTTagCompound updatedSlot1 = hopper.getTagList("Items", 10).getCompoundTagAt(1);
-        assert "minecraft:swiftness".equals(updatedSlot1.getCompoundTag("tag").getString("Potion"));
-        assert updatedSlot1.getCompoundTag("tag").hasKey("display") == false;
+        NbtCompound updatedSlot1 = hopper.getList("Items", 10).getCompound(1);
+        assert "minecraft:swiftness".equals(updatedSlot1.getCompound("tag").getString("Potion"));
+        assert updatedSlot1.getCompound("tag").contains("display") == false;
     }
 
     private static void testMinecartAndItemFrameAndRemove()
     {
-        NBTTagCompound cart = new NBTTagCompound();
-        cart.setString("id", "minecraft:hopper_minecart");
-        NBTTagList cartItems = new NBTTagList();
-        cartItems.appendTag(makeSlotItem(0, "minecraft:diamond", 10, 0, null));
-        cartItems.appendTag(makeSlotItem(1, "minecraft:emerald", 5, 0, null));
-        cart.setTag("Items", cartItems);
+        NbtCompound cart = new NbtCompound();
+        cart.putString("id", "minecraft:hopper_minecart");
+        NbtList cartItems = new NbtList();
+        cartItems.addElement(makeSlotItem(0, "minecraft:diamond", 10, 0, null));
+        cartItems.addElement(makeSlotItem(1, "minecraft:emerald", 5, 0, null));
+        cart.put("Items", cartItems);
 
-        NBTTagCompound frame = new NBTTagCompound();
-        frame.setString("id", "minecraft:item_frame");
-        frame.setByte("ItemRotation", (byte) 2);
-        frame.setTag("Item", makePlainItem("minecraft:diamond", 1, 0, null));
+        NbtCompound frame = new NbtCompound();
+        frame.putString("id", "minecraft:item_frame");
+        frame.putByte("ItemRotation", (byte) 2);
+        frame.put("Item", makePlainItem("minecraft:diamond", 1, 0, null));
 
         Map<InventoryNbtReplacer.ItemKey, InventoryNbtReplacer.ScanCounts> counts = new LinkedHashMap<>();
         InventoryNbtReplacer.scanEntity(cart, counts, InventoryNbtReplacer.STRING_ID_RESOLVER);
@@ -153,8 +153,8 @@ public class InventoryNbtReplacerCheck
         assert acc.replacedItems == 11;
         assert acc.replacedSlots == 2;
         assert acc.modifiedHolders == 2;
-        assert frame.getCompoundTag("Item").hasKey("Slot") == false;
-        assert "minecraft:gold_ingot".equals(frame.getCompoundTag("Item").getString("id"));
+        assert frame.getCompound("Item").contains("Slot") == false;
+        assert "minecraft:gold_ingot".equals(frame.getCompound("Item").getString("id"));
         assert frame.getByte("ItemRotation") == 2;
 
         // Remove gold_ingot
@@ -166,25 +166,25 @@ public class InventoryNbtReplacerCheck
                 InventoryNbtReplacer.STRING_ID_RESOLVER, removeAcc);
 
         assert removeAcc.replacedSlots == 2;
-        assert cart.getTagList("Items", 10).tagCount() == 1;
-        assert "minecraft:emerald".equals(cart.getTagList("Items", 10).getCompoundTagAt(0).getString("id"));
-        assert frame.hasKey("Item") == false;
+        assert cart.getList("Items", 10).size() == 1;
+        assert "minecraft:emerald".equals(cart.getList("Items", 10).getCompound(0).getString("id"));
+        assert frame.contains("Item") == false;
     }
 
     private static void testNestedShulkerBox()
     {
-        NBTTagCompound shulkerTag = new NBTTagCompound();
-        NBTTagCompound beTag = new NBTTagCompound();
-        NBTTagList shulkerItems = new NBTTagList();
-        shulkerItems.appendTag(makeSlotItem(0, "minecraft:redstone", 64, 0, null));
-        beTag.setTag("Items", shulkerItems);
-        shulkerTag.setTag("BlockEntityTag", beTag);
+        NbtCompound shulkerTag = new NbtCompound();
+        NbtCompound beTag = new NbtCompound();
+        NbtList shulkerItems = new NbtList();
+        shulkerItems.addElement(makeSlotItem(0, "minecraft:redstone", 64, 0, null));
+        beTag.put("Items", shulkerItems);
+        shulkerTag.put("BlockEntityTag", beTag);
 
-        NBTTagCompound chest = new NBTTagCompound();
-        chest.setString("id", "minecraft:chest");
-        NBTTagList chestItems = new NBTTagList();
-        chestItems.appendTag(makeSlotItem(0, "minecraft:white_shulker_box", 1, 0, shulkerTag));
-        chest.setTag("Items", chestItems);
+        NbtCompound chest = new NbtCompound();
+        chest.putString("id", "minecraft:chest");
+        NbtList chestItems = new NbtList();
+        chestItems.addElement(makeSlotItem(0, "minecraft:white_shulker_box", 1, 0, shulkerTag));
+        chest.put("Items", chestItems);
 
         Map<InventoryNbtReplacer.ItemKey, InventoryNbtReplacer.ScanCounts> counts = new LinkedHashMap<>();
         InventoryNbtReplacer.scanBlockEntity(chest, counts, InventoryNbtReplacer.STRING_ID_RESOLVER);
@@ -203,22 +203,22 @@ public class InventoryNbtReplacerCheck
         assert acc.replacedSlots == 1;
         assert acc.modifiedHolders == 1;
 
-        NBTTagCompound updatedShulker = chest.getTagList("Items", 10).getCompoundTagAt(0);
-        NBTTagCompound inner = updatedShulker.getCompoundTag("tag")
-                .getCompoundTag("BlockEntityTag")
-                .getTagList("Items", 10)
-                .getCompoundTagAt(0);
+        NbtCompound updatedShulker = chest.getList("Items", 10).getCompound(0);
+        NbtCompound inner = updatedShulker.getCompound("tag")
+                .getCompound("BlockEntityTag")
+                .getList("Items", 10)
+                .getCompound(0);
         assert "minecraft:glowstone_dust".equals(inner.getString("id"));
         assert inner.getByte("Count") == 64;
     }
 
     private static void testEmptyTagAndNamespaceNormalization()
     {
-        NBTTagCompound chest = new NBTTagCompound();
-        NBTTagList items = new NBTTagList();
-        items.appendTag(makeSlotItem(0, "stone", 10, 0, new NBTTagCompound()));
-        items.appendTag(makeSlotItem(1, "minecraft:stone", 20, 0, null));
-        chest.setTag("Items", items);
+        NbtCompound chest = new NbtCompound();
+        NbtList items = new NbtList();
+        items.addElement(makeSlotItem(0, "stone", 10, 0, new NbtCompound()));
+        items.addElement(makeSlotItem(1, "minecraft:stone", 20, 0, null));
+        chest.put("Items", items);
 
         Map<InventoryNbtReplacer.ItemKey, InventoryNbtReplacer.ScanCounts> counts = new LinkedHashMap<>();
         InventoryNbtReplacer.scanBlockEntity(chest, counts, InventoryNbtReplacer.STRING_ID_RESOLVER);
@@ -231,11 +231,11 @@ public class InventoryNbtReplacerCheck
 
     private static void testNegativeDamageClampingAndItemFrameShulker()
     {
-        NBTTagCompound chest = new NBTTagCompound();
-        NBTTagList items = new NBTTagList();
-        items.appendTag(makeSlotItem(0, "minecraft:stone", 5, -3, null));
-        items.appendTag(makeSlotItem(1, "minecraft:stone", 7, 0, null));
-        chest.setTag("Items", items);
+        NbtCompound chest = new NbtCompound();
+        NbtList items = new NbtList();
+        items.addElement(makeSlotItem(0, "minecraft:stone", 5, -3, null));
+        items.addElement(makeSlotItem(1, "minecraft:stone", 7, 0, null));
+        chest.put("Items", items);
 
         Map<InventoryNbtReplacer.ItemKey, InventoryNbtReplacer.ScanCounts> counts = new LinkedHashMap<>();
         InventoryNbtReplacer.scanBlockEntity(chest, counts, InventoryNbtReplacer.STRING_ID_RESOLVER);
@@ -245,16 +245,16 @@ public class InventoryNbtReplacerCheck
         assert counts.get(stone).totalItems == 12;
 
         // Item frame holding a shulker box with coal inside
-        NBTTagCompound shulkerTag = new NBTTagCompound();
-        NBTTagCompound beTag = new NBTTagCompound();
-        NBTTagList innerItems = new NBTTagList();
-        innerItems.appendTag(makeSlotItem(0, "minecraft:coal", 16, 0, null));
-        beTag.setTag("Items", innerItems);
-        shulkerTag.setTag("BlockEntityTag", beTag);
+        NbtCompound shulkerTag = new NbtCompound();
+        NbtCompound beTag = new NbtCompound();
+        NbtList innerItems = new NbtList();
+        innerItems.addElement(makeSlotItem(0, "minecraft:coal", 16, 0, null));
+        beTag.put("Items", innerItems);
+        shulkerTag.put("BlockEntityTag", beTag);
 
-        NBTTagCompound frame = new NBTTagCompound();
-        frame.setString("id", "minecraft:item_frame");
-        frame.setTag("Item", makePlainItem("minecraft:blue_shulker_box", 1, 0, shulkerTag));
+        NbtCompound frame = new NbtCompound();
+        frame.putString("id", "minecraft:item_frame");
+        frame.put("Item", makePlainItem("minecraft:blue_shulker_box", 1, 0, shulkerTag));
 
         InventoryNbtReplacer.ItemKey coal = new InventoryNbtReplacer.ItemKey("minecraft:coal", (short) 0, null);
         InventoryNbtReplacer.ReplacementSpec charcoal = InventoryNbtReplacer.ReplacementSpec.of(
@@ -265,40 +265,40 @@ public class InventoryNbtReplacerCheck
         assert acc.replacedItems == 16;
         assert acc.replacedSlots == 1;
         assert acc.modifiedHolders == 1;
-        NBTTagCompound updatedInner = frame.getCompoundTag("Item")
-                .getCompoundTag("tag")
-                .getCompoundTag("BlockEntityTag")
-                .getTagList("Items", 10)
-                .getCompoundTagAt(0);
+        NbtCompound updatedInner = frame.getCompound("Item")
+                .getCompound("tag")
+                .getCompound("BlockEntityTag")
+                .getList("Items", 10)
+                .getCompound(0);
         assert updatedInner.getShort("Damage") == 1;
     }
 
-    private static NBTTagCompound makeNameTag(String name)
+    private static NbtCompound makeNameTag(String name)
     {
-        NBTTagCompound tag = new NBTTagCompound();
-        NBTTagCompound display = new NBTTagCompound();
-        display.setString("Name", name);
-        tag.setTag("display", display);
+        NbtCompound tag = new NbtCompound();
+        NbtCompound display = new NbtCompound();
+        display.putString("Name", name);
+        tag.put("display", display);
         return tag;
     }
 
-    private static NBTTagCompound makeSlotItem(int slot, String id, int count, int damage, NBTTagCompound tag)
+    private static NbtCompound makeSlotItem(int slot, String id, int count, int damage, NbtCompound tag)
     {
-        NBTTagCompound item = makePlainItem(id, count, damage, tag);
-        item.setByte("Slot", (byte) slot);
+        NbtCompound item = makePlainItem(id, count, damage, tag);
+        item.putByte("Slot", (byte) slot);
         return item;
     }
 
-    private static NBTTagCompound makePlainItem(String id, int count, int damage, NBTTagCompound tag)
+    private static NbtCompound makePlainItem(String id, int count, int damage, NbtCompound tag)
     {
-        NBTTagCompound item = new NBTTagCompound();
-        item.setString("id", id);
-        item.setByte("Count", (byte) count);
-        item.setShort("Damage", (short) damage);
+        NbtCompound item = new NbtCompound();
+        item.putString("id", id);
+        item.putByte("Count", (byte) count);
+        item.putShort("Damage", (short) damage);
 
         if (tag != null)
         {
-            item.setTag("tag", tag);
+            item.put("tag", tag);
         }
 
         return item;

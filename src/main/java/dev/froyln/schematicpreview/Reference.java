@@ -1,6 +1,6 @@
 package dev.froyln.schematicpreview;
 
-import fi.dy.masa.malilib.util.data.ModInfo;
+import malilib.util.data.ModInfo;
 
 public class Reference
 {

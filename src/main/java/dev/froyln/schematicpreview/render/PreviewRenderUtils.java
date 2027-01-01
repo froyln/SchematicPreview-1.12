@@ -1,20 +1,19 @@
 package dev.froyln.schematicpreview.render;
 
+import malilib.render.RenderContext;
 import org.lwjgl.opengl.GL11;
-
+import malilib.gui.util.ScreenContext;
+import malilib.render.ShapeRenderUtils;
+import malilib.render.text.StyledTextLine;
+import malilib.render.text.TextRenderer;
+import malilib.util.StringUtils;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.ScaledResolution;
-import net.minecraft.client.renderer.BufferBuilder;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
-import net.minecraft.client.shader.Framebuffer;
-
-import fi.dy.masa.malilib.gui.util.ScreenContext;
-import fi.dy.masa.malilib.render.ShapeRenderUtils;
-import fi.dy.masa.malilib.render.text.StyledTextLine;
-import fi.dy.masa.malilib.render.text.TextRenderer;
-import fi.dy.masa.malilib.util.StringUtils;
+import net.minecraft.client.render.Window;
+import net.minecraft.client.render.pipeline.RenderTarget;
+import net.minecraft.client.render.platform.GlStateManager;
+import net.minecraft.client.render.vertex.BufferBuilder;
+import net.minecraft.client.render.vertex.DefaultVertexFormat;
+import net.minecraft.client.render.vertex.Tesselator;
 
 /** FBO-blit, 2D texture-blit, GUI-scale cache, and placeholder helpers shared by preview widgets and caches. */
 public final class PreviewRenderUtils
@@ -32,15 +31,15 @@ public final class PreviewRenderUtils
     /** Cached equivalent of {@code new ScaledResolution(mc).getScaleFactor()} without per-call allocation. */
     public static int getGuiScaleFactor(Minecraft mc)
     {
-        int width = mc.displayWidth;
-        int height = mc.displayHeight;
-        int guiScale = mc.gameSettings.guiScale;
+        int width = mc.width;
+        int height = mc.height;
+        int guiScale = mc.options.guiScale;
         boolean unicode = mc.isUnicode();
 
         if (width != cachedDisplayWidth || height != cachedDisplayHeight ||
             guiScale != cachedGuiScaleSetting || unicode != cachedUnicode)
         {
-            cachedScaleFactor = Math.max(1, new ScaledResolution(mc).getScaleFactor());
+            cachedScaleFactor = Math.max(1, new Window(mc).getScale());
             cachedDisplayWidth = width;
             cachedDisplayHeight = height;
             cachedGuiScaleSetting = guiScale;
@@ -51,20 +50,20 @@ public final class PreviewRenderUtils
     }
 
     /** Blits the full extent of {@code fbo}'s color texture at {@code (x, y, width, height)}. */
-    public static void blitFramebuffer(Framebuffer fbo, int x, int y, int width, int height, float z)
+    public static void blitFramebuffer(RenderTarget fbo, int x, int y, int width, int height, float z)
     {
-        blitFramebuffer(fbo, x, y, width, height, fbo.framebufferWidth, fbo.framebufferHeight, z);
+        blitFramebuffer(fbo, x, y, width, height, fbo.viewWidth, fbo.viewHeight, z);
     }
 
     /**
      * Blits only the {@code (usedWidth, usedHeight)} sub-rectangle of {@code fbo} that was
      * rendered into - for a shared grow-only FBO, which can be larger than the viewport.
      */
-    public static void blitFramebuffer(Framebuffer fbo, int x, int y, int width, int height, int usedWidth, int usedHeight, float z)
+    public static void blitFramebuffer(RenderTarget fbo, int x, int y, int width, int height, int usedWidth, int usedHeight, float z)
     {
-        double maxU = usedWidth / (double) fbo.framebufferWidth;
-        double maxV = usedHeight / (double) fbo.framebufferHeight;
-        blitTexture(fbo.framebufferTexture, x, y, width, height, maxU, maxV, z);
+        double maxU = usedWidth / (double) fbo.viewWidth;
+        double maxV = usedHeight / (double) fbo.viewHeight;
+        blitTexture(fbo.colorTextureId, x, y, width, height, maxU, maxV, z);
     }
 
     /** Blits a bottom-left-origin GL color texture (e.g., copied from an FBO) at {@code (x, y, width, height)}. */
@@ -91,54 +90,54 @@ public final class PreviewRenderUtils
         int drawX = x + (width - drawWidth) / 2;
         int drawY = y + (height - drawHeight) / 2;
 
-        GlStateManager.enableTexture2D();
+        GlStateManager.enableTexture();
         GlStateManager.enableBlend();
-        GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+        GlStateManager.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
                                             GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
-        GlStateManager.color(1f, 1f, 1f, 1f);
+        GlStateManager.color4f(1f, 1f, 1f, 1f);
         GlStateManager.bindTexture(textureId);
 
-        Tessellator tessellator = Tessellator.getInstance();
+        Tesselator tessellator = Tesselator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();
-        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
-        buffer.pos(drawX, drawY + drawHeight, z).tex(0.0, 1.0).endVertex();
-        buffer.pos(drawX + drawWidth, drawY + drawHeight, z).tex(1.0, 1.0).endVertex();
-        buffer.pos(drawX + drawWidth, drawY, z).tex(1.0, 0.0).endVertex();
-        buffer.pos(drawX, drawY, z).tex(0.0, 0.0).endVertex();
-        tessellator.draw();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormat.POSITION_TEX);
+        buffer.vertex(drawX, drawY + drawHeight, z).texture(0.0, 1.0).nextVertex();
+        buffer.vertex(drawX + drawWidth, drawY + drawHeight, z).texture(1.0, 1.0).nextVertex();
+        buffer.vertex(drawX + drawWidth, drawY, z).texture(1.0, 0.0).nextVertex();
+        buffer.vertex(drawX, drawY, z).texture(0.0, 0.0).nextVertex();
+        tessellator.end();
 
         GlStateManager.disableBlend();
-        GlStateManager.resetColor();
+        GlStateManager.clearColor();
     }
 
     private static void blitTexture(int textureId, int x, int y, int width, int height, double maxU, double maxV, float z)
     {
         GlStateManager.enableBlend();
-        GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+        GlStateManager.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
                                             GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
-        GlStateManager.color(1f, 1f, 1f, 1f);
-        GlStateManager.enableTexture2D();
+        GlStateManager.color4f(1f, 1f, 1f, 1f);
+        GlStateManager.enableTexture();
         GlStateManager.bindTexture(textureId);
 
-        Tessellator tessellator = Tessellator.getInstance();
+        Tesselator tessellator = Tesselator.getInstance();
         BufferBuilder buffer = tessellator.getBuffer();
-        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
-        buffer.pos(x, y + height, z).tex(0.0, 0.0).endVertex();
-        buffer.pos(x + width, y + height, z).tex(maxU, 0.0).endVertex();
-        buffer.pos(x + width, y, z).tex(maxU, maxV).endVertex();
-        buffer.pos(x, y, z).tex(0.0, maxV).endVertex();
-        tessellator.draw();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormat.POSITION_TEX);
+        buffer.vertex(x, y + height, z).texture(0.0, 0.0).nextVertex();
+        buffer.vertex(x + width, y + height, z).texture(maxU, 0.0).nextVertex();
+        buffer.vertex(x + width, y, z).texture(maxU, maxV).nextVertex();
+        buffer.vertex(x, y, z).texture(0.0, maxV).nextVertex();
+        tessellator.end();
 
         GlStateManager.disableBlend();
     }
 
     public static void renderPlaceholder(int x, int y, int width, int height, float z, String translationKey, ScreenContext ctx)
     {
-        ShapeRenderUtils.renderRectangle(x, y, z, width, height, 0x80000000);
+        ShapeRenderUtils.renderRectangle(x, y, z, width, height, 0x80000000, RenderContext.DUMMY);
         String text = StringUtils.translate(translationKey);
         TextRenderer textRenderer = TextRenderer.INSTANCE;
         int textX = x + Math.max(0, (width - textRenderer.getRenderWidth(text)) / 2);
         int textY = y + Math.max(0, (height - textRenderer.getFontHeight()) / 2);
-        textRenderer.renderLine(textX, textY, z + 1f, 0xFFFFFFFF, true, StyledTextLine.of(text), ctx);
+        textRenderer.renderLine(textX, textY, z + 1f, 0xFFFFFFFF, true, StyledTextLine.unParsed(text), ctx);
     }
 }

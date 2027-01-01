@@ -6,33 +6,30 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
-
+import malilib.gui.BaseListScreen;
+import malilib.gui.widget.BaseTextFieldWidget;
+import malilib.gui.widget.ItemStackWidget;
+import malilib.gui.widget.LabelWidget;
+import malilib.gui.widget.button.GenericButton;
+import malilib.gui.widget.list.DataListWidget;
+import malilib.gui.widget.list.entry.BaseDataListEntryWidget;
+import malilib.gui.widget.list.entry.DataListEntryWidgetData;
+import malilib.input.Keys;
+import malilib.render.text.StyledTextLine;
+import malilib.render.text.StyledTextUtils;
+import malilib.render.text.TextStyle;
+import malilib.util.StringUtils;
+import malilib.util.data.LeftRight;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.util.ITooltipFlag;
-import net.minecraft.creativetab.CreativeTabs;
-import net.minecraft.init.Items;
+import net.minecraft.item.CreativeModeTab;
 import net.minecraft.item.Item;
-import net.minecraft.item.ItemRecord;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.NonNullList;
-import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.text.TextFormatting;
-
-import fi.dy.masa.malilib.gui.BaseListScreen;
-import fi.dy.masa.malilib.gui.widget.BaseTextFieldWidget;
-import fi.dy.masa.malilib.gui.widget.ItemStackWidget;
-import fi.dy.masa.malilib.gui.widget.LabelWidget;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-import fi.dy.masa.malilib.gui.widget.list.DataListWidget;
-import fi.dy.masa.malilib.gui.widget.list.entry.BaseDataListEntryWidget;
-import fi.dy.masa.malilib.gui.widget.list.entry.DataListEntryWidgetData;
-import fi.dy.masa.malilib.input.Keys;
-import fi.dy.masa.malilib.render.text.StyledTextLine;
-import fi.dy.masa.malilib.render.text.StyledTextUtils;
-import fi.dy.masa.malilib.render.text.TextStyle;
-import fi.dy.masa.malilib.util.StringUtils;
-import fi.dy.masa.malilib.util.data.LeftRight;
-
+import net.minecraft.item.Items;
+import net.minecraft.item.MusicDiscItem;
+import net.minecraft.item.TooltipFlag;
+import net.minecraft.resource.Identifier;
+import net.minecraft.text.Formatting;
+import net.minecraft.util.DefaultedList;
 import dev.froyln.schematicpreview.materials.InventoryReplacer;
 
 /**
@@ -151,7 +148,7 @@ public class ItemSelectScreen extends BaseListScreen<DataListWidget<ItemSelectSc
     private static List<ItemOption> buildItemOptions()
     {
         List<ItemOption> options = new ArrayList<>();
-        NonNullList<ItemStack> subItems = NonNullList.create();
+        DefaultedList<ItemStack> subItems = DefaultedList.ofNull();
 
         for (Item item : Item.REGISTRY)
         {
@@ -161,7 +158,7 @@ public class ItemSelectScreen extends BaseListScreen<DataListWidget<ItemSelectSc
             }
 
             subItems.clear();
-            item.getSubItems(CreativeTabs.SEARCH, subItems);
+            item.addToCreativeMenu(CreativeModeTab.SEARCH, subItems);
 
             if (subItems.isEmpty())
             {
@@ -194,11 +191,11 @@ public class ItemSelectScreen extends BaseListScreen<DataListWidget<ItemSelectSc
     {
         try
         {
-            return stack.getTooltip(Minecraft.getMinecraft().player, ITooltipFlag.TooltipFlags.NORMAL);
+            return stack.getTooltip(Minecraft.getInstance().player, TooltipFlag.Default.NORMAL);
         }
         catch (RuntimeException e)
         {
-            return Collections.singletonList(stack.getDisplayName());
+            return Collections.singletonList(stack.getHoverName());
         }
     }
 
@@ -222,21 +219,21 @@ public class ItemSelectScreen extends BaseListScreen<DataListWidget<ItemSelectSc
 
         static ItemOption fromStack(ItemStack stack)
         {
-            String name = stack.getDisplayName();
-            ResourceLocation idObj = Item.REGISTRY.getNameForObject(stack.getItem());
+            String name = stack.getHoverName();
+            Identifier idObj = Item.REGISTRY.getKey(stack.getItem());
             String id = idObj != null ? idObj.toString() : "";
 
             String detail = null;
 
-            if (stack.hasTagCompound() || stack.getItem() instanceof ItemRecord)
+            if (stack.hasNbt() || stack.getItem() instanceof MusicDiscItem)
             {
                 detail = extractDetailLine(safeGetTooltip(stack));
             }
 
             StyledTextLine label = detail != null
-                    ? StyledTextLine.raw(name)
-                            .append(StyledTextLine.rawWithStyle(" (" + detail + ")", TextStyle.normal(0xFFAAAAAA)))
-                    : StyledTextLine.raw(name);
+                    ? StyledTextLine.unParsed(name)
+                            .append(StyledTextLine.unParsedWithStyle(" (" + detail + ")", TextStyle.normal(0xFFAAAAAA)))
+                    : StyledTextLine.unParsed(name);
             String sortKey = detail != null ? name + " " + detail : name;
 
             List<String> search = new ArrayList<>(3);
@@ -263,7 +260,7 @@ public class ItemSelectScreen extends BaseListScreen<DataListWidget<ItemSelectSc
                 return null;
             }
 
-            String stripped = TextFormatting.getTextWithoutFormattingCodes(tooltip.get(1));
+            String stripped = Formatting.strip(tooltip.get(1));
 
             if (stripped == null)
             {
@@ -334,12 +331,12 @@ public class ItemSelectScreen extends BaseListScreen<DataListWidget<ItemSelectSc
                 String idLine = option.stack.getMetadata() != 0
                         ? option.registryId + ":" + option.stack.getMetadata()
                         : option.registryId;
-                lines.add(TextFormatting.DARK_GRAY + idLine + TextFormatting.RESET);
+                lines.add(Formatting.DARK_GRAY + idLine + Formatting.RESET);
             }
 
-            lines.add(TextFormatting.GRAY +
+            lines.add(Formatting.GRAY +
                     StringUtils.translate("schematicpreview.hover.replace_inventory_item.click_to_replace") +
-                    TextFormatting.RESET);
+                    Formatting.RESET);
             return lines;
         }
     }

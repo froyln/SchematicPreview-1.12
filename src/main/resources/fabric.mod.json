@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "schematicpreview",
+  "version": "${version}",
+  "name": "Schematic Preview",
+  "description": "3D previews and thumbnails for Litematica schematics",
+  "authors": [
+    "froyln"
+  ],
+  "environment": "client",
+  "entrypoints": {
+    "client-init": [
+      "dev.froyln.schematicpreview.SchematicPreviewOrnithe"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "mixins.schematicpreview.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "minecraft": "1.12.x",
+    "osl-entrypoints": "*",
+    "malilib": ">=0.60.2",
+    "litematica": ">=0.40.1"
+  }
+}

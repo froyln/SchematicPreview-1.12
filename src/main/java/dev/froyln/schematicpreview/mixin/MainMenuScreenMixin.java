@@ -7,16 +7,13 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import net.minecraft.client.renderer.OpenGlHelper;
-
-import fi.dy.masa.litematica.data.DataManager;
-import fi.dy.masa.litematica.gui.MainMenuScreen;
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.icon.DefaultIcons;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-
 import dev.froyln.schematicpreview.config.Configs;
+import litematica.util.LitematicaDirectories;
+import litematica.gui.MainMenuScreen;
+import malilib.gui.BaseScreen;
+import malilib.gui.icon.DefaultIcons;
+import malilib.gui.widget.button.GenericButton;
+import net.minecraft.client.render.platform.GLX;
 
 /**
  * Adds an "Open schematics folder" button under Litematica's "Configuration menu" button, via
@@ -43,7 +40,7 @@ public abstract class MainMenuScreenMixin extends BaseScreen
             this.schematicpreview_openFolderButton = GenericButton.create("schematicpreview.button.open_schematics_folder",
                     DefaultIcons.FILE_BROWSER_DIR);
             this.schematicpreview_openFolderButton.setActionListener(
-                    () -> OpenGlHelper.openFile(DataManager.getSchematicsBaseDirectory().toFile()));
+                    () -> GLX.openFolder(LitematicaDirectories.getSchematicsBaseDirectory().toFile()));
             this.schematicpreview_openFolderButton.setAutomaticWidth(false);
         }
 

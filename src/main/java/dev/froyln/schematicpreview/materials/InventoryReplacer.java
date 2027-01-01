@@ -1,5 +1,6 @@
 package dev.froyln.schematicpreview.materials;
 
+import malilib.util.data.EnabledCondition;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -7,31 +8,29 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
+import litematica.data.DataManager;
+import litematica.materials.MaterialListBase;
+import litematica.materials.MaterialListPlacement;
+import litematica.materials.MaterialListSchematic;
+import litematica.schematic.EntityInfo;
+import litematica.schematic.ISchematic;
+import litematica.schematic.ISchematicRegion;
+import litematica.schematic.SchematicMetadata;
+import litematica.schematic.placement.SchematicPlacement;
+import litematica.schematic.placement.SubRegionPlacement;
+import litematica.schematic.util.SchematicUtils;
+import litematica.util.value.BlockInfoListType;
+import malilib.util.position.LayerRange;
 import org.apache.commons.lang3.tuple.Pair;
-
-import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.ResourceLocation;
+import net.minecraft.item.Items;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.resource.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.math.Vec3i;
-
-import fi.dy.masa.litematica.data.DataManager;
-import fi.dy.masa.litematica.materials.MaterialListBase;
-import fi.dy.masa.litematica.materials.MaterialListPlacement;
-import fi.dy.masa.litematica.materials.MaterialListSchematic;
-import fi.dy.masa.litematica.schematic.EntityInfo;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.litematica.schematic.ISchematicRegion;
-import fi.dy.masa.litematica.schematic.SchematicMetadata;
-import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
-import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement;
-import fi.dy.masa.litematica.schematic.util.SchematicUtils;
-import fi.dy.masa.litematica.util.BlockInfoListType;
-import fi.dy.masa.malilib.util.position.LayerRange;
 
 /**
  * Scans and mass-replaces items inside schematic inventories (block entities, minecart
@@ -48,13 +47,13 @@ public final class InventoryReplacer
         }
 
         // Legacy pre-1.11 schematics may store numeric item IDs.
-        if (itemTag.hasKey("id", 99))
+        if (itemTag.contains("id", 99))
         {
-            Item item = Item.getItemById(itemTag.getShort("id"));
+            Item item = Item.byId(itemTag.getShort("id"));
 
             if (item != null && item != Items.AIR)
             {
-                ResourceLocation id = Item.REGISTRY.getNameForObject(item);
+                Identifier id = Item.REGISTRY.getKey(item);
                 return id != null ? id.toString() : null;
             }
         }
@@ -114,7 +113,7 @@ public final class InventoryReplacer
                 return customName + " (" + this.baseItemName + ")";
             }
 
-            return this.displayStack.getDisplayName();
+            return this.displayStack.getHoverName();
         }
     }
 
@@ -148,7 +147,7 @@ public final class InventoryReplacer
                     ? placement : null;
 
             return new SchematicContext(placement.getSchematic(),
-                    placement.getSubRegionBoxes(SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED).keySet(),
+                    placement.getSubRegionBoxes(EnabledCondition.ENABLED).keySet(),
                     clampedPlacement);
         }
 
@@ -178,11 +177,11 @@ public final class InventoryReplacer
                 continue;
             }
 
-            Map<BlockPos, NBTTagCompound> blockEntities = region.getBlockEntityMap();
+            Map<BlockPos, NbtCompound> blockEntities = region.getBlockEntityMap();
 
             if (blockEntities != null)
             {
-                for (Map.Entry<BlockPos, NBTTagCompound> entry : blockEntities.entrySet())
+                for (Map.Entry<BlockPos, NbtCompound> entry : blockEntities.entrySet())
                 {
                     if (bounds.containsBlock(entry.getKey()))
                     {
@@ -210,7 +209,7 @@ public final class InventoryReplacer
         for (Map.Entry<InventoryNbtReplacer.ItemKey, InventoryNbtReplacer.ScanCounts> entry : counts.entrySet())
         {
             InventoryNbtReplacer.ItemKey key = entry.getKey();
-            Item item = Item.getByNameOrId(key.itemId);
+            Item item = Item.byKey(key.itemId);
 
             if (item == null || item == Items.AIR)
             {
@@ -218,14 +217,14 @@ public final class InventoryReplacer
             }
 
             ItemStack baseStack = new ItemStack(item, 1, key.damage);
-            String baseName = baseStack.getDisplayName();
+            String baseName = baseStack.getHoverName();
 
             ItemStack displayStack = new ItemStack(item, 1, key.damage);
-            NBTTagCompound tag = key.copyTag();
+            NbtCompound tag = key.copyTag();
 
             if (tag != null)
             {
-                displayStack.setTagCompound(tag);
+                displayStack.setNbt(tag);
             }
 
             InventoryNbtReplacer.ScanCounts c = entry.getValue();
@@ -268,11 +267,11 @@ public final class InventoryReplacer
                 continue;
             }
 
-            Map<BlockPos, NBTTagCompound> blockEntities = region.getBlockEntityMap();
+            Map<BlockPos, NbtCompound> blockEntities = region.getBlockEntityMap();
 
             if (blockEntities != null)
             {
-                for (Map.Entry<BlockPos, NBTTagCompound> entry : blockEntities.entrySet())
+                for (Map.Entry<BlockPos, NbtCompound> entry : blockEntities.entrySet())
                 {
                     if (bounds.containsBlock(entry.getKey()))
                     {
@@ -313,7 +312,7 @@ public final class InventoryReplacer
             return InventoryNbtReplacer.ReplacementSpec.remove();
         }
 
-        ResourceLocation id = Item.REGISTRY.getNameForObject(newStack.getItem());
+        Identifier id = Item.REGISTRY.getKey(newStack.getItem());
 
         if (id == null)
         {
@@ -323,8 +322,8 @@ public final class InventoryReplacer
         return InventoryNbtReplacer.ReplacementSpec.of(
                 id.toString(),
                 (short) newStack.getMetadata(),
-                newStack.getMaxStackSize(),
-                newStack.getTagCompound(),
+                newStack.getMaxSize(),
+                newStack.getNbt(),
                 customName);
     }
 
@@ -341,7 +340,7 @@ public final class InventoryReplacer
 
         Vec3i size = region.getSize();
         Pair<Vec3i, Vec3i> clamped = SchematicUtils.getLayerRangeClampedSubRegion(
-                layerRange, placement, placement.getRelativeSubRegionPlacement(regionName), size);
+                layerRange, placement, placement.getSubRegion(regionName), size);
 
         if (clamped == null)
         {

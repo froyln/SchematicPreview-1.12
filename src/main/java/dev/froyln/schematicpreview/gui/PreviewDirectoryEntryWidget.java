@@ -1,25 +1,23 @@
 package dev.froyln.schematicpreview.gui;
 
+import malilib.render.RenderContext;
 import java.nio.file.Path;
 import javax.annotation.Nullable;
-
+import malilib.gui.BaseScreen;
+import malilib.gui.icon.FileBrowserIconProvider;
+import malilib.gui.icon.Icon;
+import malilib.gui.util.ScreenContext;
+import malilib.gui.widget.list.BaseFileBrowserWidget;
+import malilib.gui.widget.list.BaseFileBrowserWidget.DirectoryEntry;
+import malilib.gui.widget.list.BaseFileBrowserWidget.DirectoryEntryType;
+import malilib.gui.widget.list.entry.DataListEntryWidgetData;
+import malilib.gui.widget.list.entry.DirectoryEntryWidget;
+import malilib.render.ItemRenderUtils;
+import malilib.render.text.StyledTextLine;
+import malilib.render.text.StyledTextUtils;
+import malilib.util.data.LeftRight;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.icon.FileBrowserIconProvider;
-import fi.dy.masa.malilib.gui.icon.Icon;
-import fi.dy.masa.malilib.gui.util.ScreenContext;
-import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget;
-import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget.DirectoryEntry;
-import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget.DirectoryEntryType;
-import fi.dy.masa.malilib.gui.widget.list.entry.DataListEntryWidgetData;
-import fi.dy.masa.malilib.gui.widget.list.entry.DirectoryEntryWidget;
-import fi.dy.masa.malilib.render.ItemRenderUtils;
-import fi.dy.masa.malilib.render.text.StyledTextLine;
-import fi.dy.masa.malilib.render.text.StyledTextUtils;
-import fi.dy.masa.malilib.util.data.LeftRight;
-
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.config.PreviewType;
 import dev.froyln.schematicpreview.data.DirectoryIconStore;
@@ -55,7 +53,7 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
         this.previewType = previewType;
         this.entryType = entry.getType();
         this.iconEntry = this.entryType == DirectoryEntryType.DIRECTORY ? DirectoryIconStore.get(entry.getFullPath()) : null;
-        this.customIconItem = this.iconEntry != null ? Item.getByNameOrId(this.iconEntry.itemId) : null;
+        this.customIconItem = this.iconEntry != null ? Item.byKey(this.iconEntry.itemId) : null;
         this.customIconStack = this.customIconItem != null ? new ItemStack(this.customIconItem) : null;
         this.fallbackIcon = this.getIcon();
 
@@ -150,13 +148,13 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
             int[] box = this.previewBox(x, y);
             int ix = box[0] + (box[2] - this.fallbackIcon.getWidth()) / 2;
             int iy = box[1] + (box[3] - this.fallbackIcon.getHeight()) / 2;
-            this.fallbackIcon.renderAt(ix, iy, z);
+            this.fallbackIcon.renderAt(ix, iy, z, RenderContext.DUMMY);
         }
         else
         {
             int ix = x + 2;
             int iy = y + (this.getHeight() - this.fallbackIcon.getHeight()) / 2;
-            this.fallbackIcon.renderAt(ix, iy, z);
+            this.fallbackIcon.renderAt(ix, iy, z, RenderContext.DUMMY);
         }
     }
 
@@ -251,14 +249,14 @@ public class PreviewDirectoryEntryWidget extends DirectoryEntryWidget
             int drawSize = Math.round(16 * scale);
             int drawX = box[0] + (box[2] - drawSize) / 2;
             int drawY = box[1] + (box[3] - drawSize) / 2;
-            ItemRenderUtils.renderStackAt(stack, drawX, drawY, z + 0.6f, scale, this.mc);
+            ItemRenderUtils.renderStackAt(stack, drawX, drawY, z + 0.6f, scale, RenderContext.DUMMY);
         }
         else
         {
             int maxIcon = Math.max(8, Math.min(16, this.getHeight() - 2));
             float scale = maxIcon / 16f;
             int drawY = y + (this.getHeight() - maxIcon) / 2;
-            ItemRenderUtils.renderStackAt(stack, x + 2, drawY, z + 0.6f, scale, this.mc);
+            ItemRenderUtils.renderStackAt(stack, x + 2, drawY, z + 0.6f, scale, RenderContext.DUMMY);
         }
 
         return true;

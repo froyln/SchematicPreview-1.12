@@ -5,31 +5,29 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 import javax.annotation.Nullable;
+import litematica.data.DataManager;
+import litematica.materials.MaterialCache;
+import litematica.schematic.ISchematic;
+import litematica.schematic.ISchematicRegion;
+import litematica.schematic.SchematicMetadata;
+import litematica.schematic.container.ILitematicaBlockStateContainer;
+import litematica.schematic.placement.SchematicPlacement;
+import litematica.schematic.util.SchematicUtils;
+import malilib.util.position.LayerRange;
 import org.apache.commons.lang3.tuple.Pair;
-
+import net.minecraft.block.BedBlock;
 import net.minecraft.block.Block;
-import net.minecraft.block.BlockBed;
-import net.minecraft.block.BlockDoor;
-import net.minecraft.block.BlockDoublePlant;
-import net.minecraft.block.ITileEntityProvider;
-import net.minecraft.block.properties.IProperty;
-import net.minecraft.block.state.IBlockState;
-import net.minecraft.init.Blocks;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.DoorBlock;
+import net.minecraft.block.DoublePlantBlock;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.BlockEntityProvider;
+import net.minecraft.block.state.BlockState;
+import net.minecraft.block.state.property.Property;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.tileentity.TileEntity;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3i;
-
-import fi.dy.masa.litematica.data.DataManager;
-import fi.dy.masa.litematica.materials.MaterialCache;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.litematica.schematic.ISchematicRegion;
-import fi.dy.masa.litematica.schematic.SchematicMetadata;
-import fi.dy.masa.litematica.schematic.container.ILitematicaBlockStateContainer;
-import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
-import fi.dy.masa.litematica.schematic.util.SchematicUtils;
-import fi.dy.masa.malilib.util.position.LayerRange;
 
 /**
  * Replaces every block state a material list row stands for, across the given regions, with
@@ -38,8 +36,8 @@ import fi.dy.masa.malilib.util.position.LayerRange;
  * <p>
  * Rows are matched through Litematica's {@link MaterialCache} - the mapping the list was built
  * from - so item-placed blocks (doors, redstone dust) and multi-item states (double slabs)
- * resolve; {@link Block#getBlockFromItem} alone never could. Variant identity is
- * {@link Block#damageDropped(IBlockState)}, since raw metadata packs placement bits.
+ * resolve; {@link Block#byItem} alone never could. Variant identity is
+ * {@link Block#getDropItemMetadata(BlockState)}, since raw metadata packs placement bits.
  * <p>
  * {@link ContainerAccessors#forceRealResizeOnOverflow} is called on every region's container
  * before any {@code setBlockState} - see its doc for why: without it, replacing enough distinct
@@ -57,8 +55,8 @@ public final class BlockReplacer
     {
         MaterialCache cache = MaterialCache.getInstance();
         // MaterialCache.getItems() rebuilds its list on every call; memoize per state.
-        Map<IBlockState, Boolean> matches = new IdentityHashMap<>();
-        IBlockState newBase = newBlock.getStateFromMeta(newMeta);
+        Map<BlockState, Boolean> matches = new IdentityHashMap<>();
+        BlockState newBase = newBlock.getStateFromMetadata(newMeta);
         long count = 0;
         long removedCompanions = 0;
         long addedCompanions = 0;
@@ -81,7 +79,7 @@ public final class BlockReplacer
             if (placement != null)
             {
                 Pair<Vec3i, Vec3i> bounds = SchematicUtils.getLayerRangeClampedSubRegion(layerRange,
-                        placement, placement.getRelativeSubRegionPlacement(regionName), region.getSize());
+                        placement, placement.getSubRegion(regionName), region.getSize());
 
                 if (bounds == null)
                 {
@@ -100,11 +98,11 @@ public final class BlockReplacer
                 {
                     for (int x = min.getX(); x <= max.getX(); ++x)
                     {
-                        IBlockState state = container.getBlockState(x, y, z);
+                        BlockState state = container.getBlockState(x, y, z);
 
                         if (matches.computeIfAbsent(state, s -> requiresItem(cache, s, oldStack)))
                         {
-                            IBlockState replacement = buildReplacement(state, newBlock, newBase, newMeta);
+                            BlockState replacement = buildReplacement(state, newBlock, newBase, newMeta);
 
                             if (replacement.equals(state))
                             {
@@ -122,7 +120,7 @@ public final class BlockReplacer
 
                             BlockPos newPlantTop = null;
 
-                            if (newBlock instanceof BlockDoublePlant && newBlock != state.getBlock())
+                            if (newBlock instanceof DoublePlantBlock && newBlock != state.getBlock())
                             {
                                 newPlantTop = pos.up();
 
@@ -144,14 +142,14 @@ public final class BlockReplacer
                                 if (companion != null)
                                 {
                                     container.setBlockState(companion.getX(), companion.getY(), companion.getZ(),
-                                            Blocks.AIR.getDefaultState());
+                                            Blocks.AIR.defaultState());
                                     replaceBlockEntityData(region, companion, Blocks.AIR, 0);
                                     ++removedCompanions;
                                 }
 
                                 if (newPlantTop != null)
                                 {
-                                    IBlockState upper = replacement.withProperty(BlockDoublePlant.HALF, BlockDoublePlant.EnumBlockHalf.UPPER);
+                                    BlockState upper = replacement.set(DoublePlantBlock.HALF, DoublePlantBlock.Half.UPPER);
                                     container.setBlockState(x, y + 1, z, upper);
                                     ++addedCompanions;
                                 }
@@ -182,7 +180,7 @@ public final class BlockReplacer
         return count;
     }
 
-    private static boolean requiresItem(MaterialCache cache, IBlockState state, ItemStack stack)
+    private static boolean requiresItem(MaterialCache cache, BlockState state, ItemStack stack)
     {
         if (state.getBlock() == Blocks.AIR)
         {
@@ -201,19 +199,19 @@ public final class BlockReplacer
     }
 
     @Nullable
-    private static BlockPos getCompanion(ILitematicaBlockStateContainer container, Vec3i size, BlockPos pos, IBlockState state)
+    private static BlockPos getCompanion(ILitematicaBlockStateContainer container, Vec3i size, BlockPos pos, BlockState state)
     {
         Block block = state.getBlock();
         BlockPos other;
 
-        if (block instanceof BlockDoor && state.getValue(BlockDoor.HALF) == BlockDoor.EnumDoorHalf.LOWER ||
-            block instanceof BlockDoublePlant && state.getValue(BlockDoublePlant.HALF) == BlockDoublePlant.EnumBlockHalf.LOWER)
+        if (block instanceof DoorBlock && state.get(DoorBlock.HALF) == DoorBlock.Half.LOWER ||
+            block instanceof DoublePlantBlock && state.get(DoublePlantBlock.HALF) == DoublePlantBlock.Half.LOWER)
         {
             other = pos.up();
         }
-        else if (block instanceof BlockBed && state.getValue(BlockBed.PART) == BlockBed.EnumPartType.FOOT)
+        else if (block instanceof BedBlock && state.get(BedBlock.PART) == BedBlock.Part.FOOT)
         {
-            other = pos.offset(state.getValue(BlockBed.FACING));
+            other = pos.offset(state.get(BedBlock.FACING));
         }
         else
         {
@@ -226,26 +224,26 @@ public final class BlockReplacer
             return null;
         }
 
-        IBlockState otherState = container.getBlockState(other.getX(), other.getY(), other.getZ());
+        BlockState otherState = container.getBlockState(other.getX(), other.getY(), other.getZ());
 
         if (otherState.getBlock() != block)
         {
             return null;
         }
 
-        boolean matches = block instanceof BlockDoor ? otherState.getValue(BlockDoor.HALF) == BlockDoor.EnumDoorHalf.UPPER :
-                block instanceof BlockDoublePlant ? otherState.getValue(BlockDoublePlant.HALF) == BlockDoublePlant.EnumBlockHalf.UPPER :
-                otherState.getValue(BlockBed.PART) == BlockBed.EnumPartType.HEAD &&
-                otherState.getValue(BlockBed.FACING) == state.getValue(BlockBed.FACING);
+        boolean matches = block instanceof DoorBlock ? otherState.get(DoorBlock.HALF) == DoorBlock.Half.UPPER :
+                block instanceof DoublePlantBlock ? otherState.get(DoublePlantBlock.HALF) == DoublePlantBlock.Half.UPPER :
+                otherState.get(BedBlock.PART) == BedBlock.Part.HEAD &&
+                otherState.get(BedBlock.FACING) == state.get(BedBlock.FACING);
         return matches ? other : null;
     }
 
-    private static boolean isMultipartBase(IBlockState state)
+    private static boolean isMultipartBase(BlockState state)
     {
         Block block = state.getBlock();
-        return block instanceof BlockDoor && state.getValue(BlockDoor.HALF) == BlockDoor.EnumDoorHalf.LOWER ||
-               block instanceof BlockBed && state.getValue(BlockBed.PART) == BlockBed.EnumPartType.FOOT ||
-               block instanceof BlockDoublePlant && state.getValue(BlockDoublePlant.HALF) == BlockDoublePlant.EnumBlockHalf.LOWER;
+        return block instanceof DoorBlock && state.get(DoorBlock.HALF) == DoorBlock.Half.LOWER ||
+               block instanceof BedBlock && state.get(BedBlock.PART) == BedBlock.Part.FOOT ||
+               block instanceof DoublePlantBlock && state.get(DoublePlantBlock.HALF) == DoublePlantBlock.Half.LOWER;
     }
 
     private static boolean isWithin(BlockPos pos, Vec3i min, Vec3i max)
@@ -263,7 +261,7 @@ public final class BlockReplacer
     {
         region.getBlockTickMap().remove(pos);
 
-        NBTTagCompound nbt = createDefaultTileEntityNbt(newBlock, newMeta, pos);
+        NbtCompound nbt = createDefaultTileEntityNbt(newBlock, newMeta, pos);
 
         if (nbt != null)
         {
@@ -276,16 +274,16 @@ public final class BlockReplacer
     }
 
     @Nullable
-    private static NBTTagCompound createDefaultTileEntityNbt(Block block, int meta, BlockPos pos)
+    private static NbtCompound createDefaultTileEntityNbt(Block block, int meta, BlockPos pos)
     {
-        if ((block instanceof ITileEntityProvider) == false)
+        if ((block instanceof BlockEntityProvider) == false)
         {
             return null;
         }
 
         try
         {
-            TileEntity te = ((ITileEntityProvider) block).createNewTileEntity(null, meta);
+            BlockEntity te = ((BlockEntityProvider) block).createBlockEntity(null, meta);
 
             if (te == null)
             {
@@ -293,7 +291,7 @@ public final class BlockReplacer
             }
 
             te.setPos(pos);
-            return te.writeToNBT(new NBTTagCompound());
+            return te.writeNbt(new NbtCompound());
         }
         catch (Throwable t)
         {
@@ -301,18 +299,18 @@ public final class BlockReplacer
         }
     }
 
-    private static IBlockState buildReplacement(IBlockState oldState, Block newBlock, IBlockState newBase, int newMeta)
+    private static BlockState buildReplacement(BlockState oldState, Block newBlock, BlockState newBase, int newMeta)
     {
-        IBlockState result = newBase;
+        BlockState result = newBase;
 
-        for (IProperty<?> property : oldState.getPropertyKeys())
+        for (Property<?> property : oldState.properties())
         {
-            if (result.getPropertyKeys().contains(property))
+            if (result.properties().contains(property))
             {
-                IBlockState candidate = copyProperty(oldState, result, property);
+                BlockState candidate = copyProperty(oldState, result, property);
 
                 // Keep the old value only if it doesn't change the new block's item identity.
-                if (newBlock.damageDropped(candidate) == newMeta)
+                if (newBlock.getDropItemMetadata(candidate) == newMeta)
                 {
                     result = candidate;
                 }
@@ -322,8 +320,8 @@ public final class BlockReplacer
         return result;
     }
 
-    private static <T extends Comparable<T>> IBlockState copyProperty(IBlockState from, IBlockState to, IProperty<T> property)
+    private static <T extends Comparable<T>> BlockState copyProperty(BlockState from, BlockState to, Property<T> property)
     {
-        return to.withProperty(property, from.getValue(property));
+        return to.set(property, from.get(property));
     }
 }

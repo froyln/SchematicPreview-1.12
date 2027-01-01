@@ -1,5 +1,7 @@
 # Port design: SchematicPreview → LiteLoader 1.12.2
 
+> Written for the LiteLoader version, which is on the `liteloader` branch. The design still applies to the Ornithe version, but class names, versions and build steps here are the old ones. See the README for building.
+
 Companion to `docs/development.md` (facts). This document is the *how*: which
 Litematica/MaLiLib hooks are used, how the 3D preview is rendered on the 1.12.2 pipeline,
 the build setup, and the risks. Every `file:line` below was checked against the reference

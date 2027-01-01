@@ -5,9 +5,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
-
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtList;
 
 /**
  * Pure NBT scanner and replacer for Minecraft 1.12.2 inventory items stored in block entities,
@@ -33,7 +32,7 @@ public final class InventoryNbtReplacer
     public interface ItemIdResolver
     {
         @Nullable
-        String resolveItemId(NBTTagCompound itemTag);
+        String resolveItemId(NbtCompound itemTag);
     }
 
     /**
@@ -41,7 +40,7 @@ public final class InventoryNbtReplacer
      * present.
      */
     public static final ItemIdResolver STRING_ID_RESOLVER = itemTag -> {
-        if (itemTag.hasKey("id", TAG_STRING) == false)
+        if (itemTag.contains("id", TAG_STRING) == false)
         {
             return null;
         }
@@ -61,7 +60,7 @@ public final class InventoryNbtReplacer
     }
 
     @Nullable
-    public static NBTTagCompound normalizeTag(@Nullable NBTTagCompound tag)
+    public static NbtCompound normalizeTag(@Nullable NbtCompound tag)
     {
         if (tag == null || tag.isEmpty())
         {
@@ -75,10 +74,10 @@ public final class InventoryNbtReplacer
     {
         public final String itemId;
         public final short damage;
-        @Nullable private final NBTTagCompound tag;
+        @Nullable private final NbtCompound tag;
         private final int hashCode;
 
-        public ItemKey(String itemId, short damage, @Nullable NBTTagCompound tag)
+        public ItemKey(String itemId, short damage, @Nullable NbtCompound tag)
         {
             this.itemId = Objects.requireNonNull(itemId, "itemId");
             this.damage = (short) Math.max(0, damage);
@@ -87,7 +86,7 @@ public final class InventoryNbtReplacer
         }
 
         @Nullable
-        public NBTTagCompound copyTag()
+        public NbtCompound copyTag()
         {
             return this.tag != null ? this.tag.copy() : null;
         }
@@ -100,11 +99,11 @@ public final class InventoryNbtReplacer
         @Nullable
         public String getCustomName()
         {
-            if (this.tag != null && this.tag.hasKey("display", TAG_COMPOUND))
+            if (this.tag != null && this.tag.contains("display", TAG_COMPOUND))
             {
-                NBTTagCompound display = this.tag.getCompoundTag("display");
+                NbtCompound display = this.tag.getCompound("display");
 
-                if (display.hasKey("Name", TAG_STRING))
+                if (display.contains("Name", TAG_STRING))
                 {
                     return display.getString("Name");
                 }
@@ -129,19 +128,19 @@ public final class InventoryNbtReplacer
                 return true;
             }
 
-            if (this.tag.hasKey("display", TAG_COMPOUND) == false)
+            if (this.tag.contains("display", TAG_COMPOUND) == false)
             {
                 return true;
             }
 
-            NBTTagCompound display = this.tag.getCompoundTag("display");
+            NbtCompound display = this.tag.getCompound("display");
 
             if (display.getSize() > 1)
             {
                 return true;
             }
 
-            return display.hasKey("Name", TAG_STRING) == false;
+            return display.contains("Name", TAG_STRING) == false;
         }
 
         @Override
@@ -176,10 +175,10 @@ public final class InventoryNbtReplacer
         @Nullable public final String itemId;
         public final short damage;
         public final int maxStackSize;
-        @Nullable private final NBTTagCompound tag;
+        @Nullable private final NbtCompound tag;
 
         private ReplacementSpec(boolean remove, @Nullable String itemId, short damage,
-                                int maxStackSize, @Nullable NBTTagCompound tag)
+                                int maxStackSize, @Nullable NbtCompound tag)
         {
             this.remove = remove;
             this.itemId = itemId;
@@ -194,7 +193,7 @@ public final class InventoryNbtReplacer
         }
 
         public static ReplacementSpec of(String itemId, short damage, int maxStackSize,
-                                         @Nullable NBTTagCompound baseTag, @Nullable String customName)
+                                         @Nullable NbtCompound baseTag, @Nullable String customName)
         {
             String canonicalId = canonicalizeItemId(itemId);
 
@@ -203,28 +202,28 @@ public final class InventoryNbtReplacer
                 throw new IllegalArgumentException("Replacement item id must be non-empty");
             }
 
-            NBTTagCompound tag = baseTag != null ? baseTag.copy() : null;
+            NbtCompound tag = baseTag != null ? baseTag.copy() : null;
 
             if (customName != null && customName.isEmpty() == false)
             {
                 if (tag == null)
                 {
-                    tag = new NBTTagCompound();
+                    tag = new NbtCompound();
                 }
 
-                NBTTagCompound display = tag.hasKey("display", TAG_COMPOUND)
-                        ? tag.getCompoundTag("display") : new NBTTagCompound();
-                display.setString("Name", customName);
-                tag.setTag("display", display);
+                NbtCompound display = tag.contains("display", TAG_COMPOUND)
+                        ? tag.getCompound("display") : new NbtCompound();
+                display.putString("Name", customName);
+                tag.put("display", display);
             }
-            else if (tag != null && tag.hasKey("display", TAG_COMPOUND))
+            else if (tag != null && tag.contains("display", TAG_COMPOUND))
             {
-                NBTTagCompound display = tag.getCompoundTag("display");
-                display.removeTag("Name");
+                NbtCompound display = tag.getCompound("display");
+                display.remove("Name");
 
                 if (display.isEmpty())
                 {
-                    tag.removeTag("display");
+                    tag.remove("display");
                 }
 
                 if (tag.isEmpty())
@@ -248,7 +247,7 @@ public final class InventoryNbtReplacer
         }
 
         @Nullable
-        public NBTTagCompound copyTag()
+        public NbtCompound copyTag()
         {
             return this.tag != null ? this.tag.copy() : null;
         }
@@ -289,20 +288,20 @@ public final class InventoryNbtReplacer
         }
     }
 
-    public static void scanBlockEntity(@Nullable NBTTagCompound blockEntityNbt,
+    public static void scanBlockEntity(@Nullable NbtCompound blockEntityNbt,
                                        Map<ItemKey, ScanCounts> counts,
                                        ItemIdResolver idResolver)
     {
-        if (blockEntityNbt == null || blockEntityNbt.hasKey("Items", TAG_LIST) == false)
+        if (blockEntityNbt == null || blockEntityNbt.contains("Items", TAG_LIST) == false)
         {
             return;
         }
 
         Set<ItemKey> seenInHolder = new HashSet<>();
-        scanItemList(blockEntityNbt.getTagList("Items", TAG_COMPOUND), counts, seenInHolder, idResolver, 0);
+        scanItemList(blockEntityNbt.getList("Items", TAG_COMPOUND), counts, seenInHolder, idResolver, 0);
     }
 
-    public static void scanEntity(@Nullable NBTTagCompound entityNbt,
+    public static void scanEntity(@Nullable NbtCompound entityNbt,
                                   Map<ItemKey, ScanCounts> counts,
                                   ItemIdResolver idResolver)
     {
@@ -313,30 +312,30 @@ public final class InventoryNbtReplacer
 
         Set<ItemKey> seenInHolder = new HashSet<>();
 
-        if (entityNbt.hasKey("Items", TAG_LIST))
+        if (entityNbt.contains("Items", TAG_LIST))
         {
-            scanItemList(entityNbt.getTagList("Items", TAG_COMPOUND), counts, seenInHolder, idResolver, 0);
+            scanItemList(entityNbt.getList("Items", TAG_COMPOUND), counts, seenInHolder, idResolver, 0);
         }
 
-        if (isItemFrame(entityNbt) && entityNbt.hasKey("Item", TAG_COMPOUND))
+        if (isItemFrame(entityNbt) && entityNbt.contains("Item", TAG_COMPOUND))
         {
-            scanItemCompound(entityNbt.getCompoundTag("Item"), counts, seenInHolder, idResolver, 0);
+            scanItemCompound(entityNbt.getCompound("Item"), counts, seenInHolder, idResolver, 0);
         }
     }
 
-    public static void replaceInBlockEntity(@Nullable NBTTagCompound blockEntityNbt,
+    public static void replaceInBlockEntity(@Nullable NbtCompound blockEntityNbt,
                                             ItemKey target,
                                             ReplacementSpec replacement,
                                             ItemIdResolver idResolver,
                                             ReplaceAccumulator acc)
     {
-        if (blockEntityNbt == null || blockEntityNbt.hasKey("Items", TAG_LIST) == false)
+        if (blockEntityNbt == null || blockEntityNbt.contains("Items", TAG_LIST) == false)
         {
             return;
         }
 
         int beforeSlots = acc.replacedSlots;
-        replaceInItemList(blockEntityNbt.getTagList("Items", TAG_COMPOUND), target, replacement, idResolver, acc, 0);
+        replaceInItemList(blockEntityNbt.getList("Items", TAG_COMPOUND), target, replacement, idResolver, acc, 0);
 
         if (acc.replacedSlots > beforeSlots)
         {
@@ -344,7 +343,7 @@ public final class InventoryNbtReplacer
         }
     }
 
-    public static void replaceInEntity(@Nullable NBTTagCompound entityNbt,
+    public static void replaceInEntity(@Nullable NbtCompound entityNbt,
                                        ItemKey target,
                                        ReplacementSpec replacement,
                                        ItemIdResolver idResolver,
@@ -357,14 +356,14 @@ public final class InventoryNbtReplacer
 
         int beforeSlots = acc.replacedSlots;
 
-        if (entityNbt.hasKey("Items", TAG_LIST))
+        if (entityNbt.contains("Items", TAG_LIST))
         {
-            replaceInItemList(entityNbt.getTagList("Items", TAG_COMPOUND), target, replacement, idResolver, acc, 0);
+            replaceInItemList(entityNbt.getList("Items", TAG_COMPOUND), target, replacement, idResolver, acc, 0);
         }
 
-        if (isItemFrame(entityNbt) && entityNbt.hasKey("Item", TAG_COMPOUND))
+        if (isItemFrame(entityNbt) && entityNbt.contains("Item", TAG_COMPOUND))
         {
-            NBTTagCompound itemNbt = entityNbt.getCompoundTag("Item");
+            NbtCompound itemNbt = entityNbt.getCompound("Item");
             ItemKey key = readItemKey(itemNbt, idResolver);
 
             if (key != null)
@@ -375,11 +374,11 @@ public final class InventoryNbtReplacer
 
                     if (replacement.remove)
                     {
-                        entityNbt.removeTag("Item");
+                        entityNbt.remove("Item");
                     }
                     else
                     {
-                        entityNbt.setTag("Item", buildReplacementCompound(itemNbt, replacement, oldCount, false));
+                        entityNbt.put("Item", buildReplacementCompound(itemNbt, replacement, oldCount, false));
                     }
 
                     acc.replacedItems += oldCount;
@@ -398,9 +397,9 @@ public final class InventoryNbtReplacer
         }
     }
 
-    public static boolean isItemFrame(NBTTagCompound entityNbt)
+    public static boolean isItemFrame(NbtCompound entityNbt)
     {
-        if (entityNbt.hasKey("id", TAG_STRING) == false)
+        if (entityNbt.contains("id", TAG_STRING) == false)
         {
             return false;
         }
@@ -409,19 +408,19 @@ public final class InventoryNbtReplacer
         return "minecraft:item_frame".equals(id) || "ItemFrame".equals(id) || "item_frame".equals(id);
     }
 
-    private static void scanItemList(NBTTagList items,
+    private static void scanItemList(NbtList items,
                                      Map<ItemKey, ScanCounts> counts,
                                      Set<ItemKey> seenInHolder,
                                      ItemIdResolver idResolver,
                                      int depth)
     {
-        for (int i = 0; i < items.tagCount(); ++i)
+        for (int i = 0; i < items.size(); ++i)
         {
-            scanItemCompound(items.getCompoundTagAt(i), counts, seenInHolder, idResolver, depth);
+            scanItemCompound(items.getCompound(i), counts, seenInHolder, idResolver, depth);
         }
     }
 
-    private static void scanItemCompound(NBTTagCompound itemNbt,
+    private static void scanItemCompound(NbtCompound itemNbt,
                                          Map<ItemKey, ScanCounts> counts,
                                          Set<ItemKey> seenInHolder,
                                          ItemIdResolver idResolver,
@@ -446,7 +445,7 @@ public final class InventoryNbtReplacer
 
         if (depth < MAX_NESTING_DEPTH)
         {
-            NBTTagList nested = getNestedItems(itemNbt);
+            NbtList nested = getNestedItems(itemNbt);
 
             if (nested != null)
             {
@@ -455,16 +454,16 @@ public final class InventoryNbtReplacer
         }
     }
 
-    private static void replaceInItemList(NBTTagList items,
+    private static void replaceInItemList(NbtList items,
                                           ItemKey target,
                                           ReplacementSpec replacement,
                                           ItemIdResolver idResolver,
                                           ReplaceAccumulator acc,
                                           int depth)
     {
-        for (int i = items.tagCount() - 1; i >= 0; --i)
+        for (int i = items.size() - 1; i >= 0; --i)
         {
-            NBTTagCompound itemNbt = items.getCompoundTagAt(i);
+            NbtCompound itemNbt = items.getCompound(i);
             ItemKey key = readItemKey(itemNbt, idResolver);
 
             if (key == null)
@@ -478,11 +477,11 @@ public final class InventoryNbtReplacer
 
                 if (replacement.remove)
                 {
-                    items.removeTag(i);
+                    items.removeElement(i);
                 }
                 else
                 {
-                    items.set(i, buildReplacementCompound(itemNbt, replacement, oldCount, true));
+                    items.setElement(i, buildReplacementCompound(itemNbt, replacement, oldCount, true));
                 }
 
                 acc.replacedItems += oldCount;
@@ -495,7 +494,7 @@ public final class InventoryNbtReplacer
         }
     }
 
-    private static void replaceInNestedContainer(NBTTagCompound itemNbt,
+    private static void replaceInNestedContainer(NbtCompound itemNbt,
                                                  ItemKey target,
                                                  ReplacementSpec replacement,
                                                  ItemIdResolver idResolver,
@@ -507,7 +506,7 @@ public final class InventoryNbtReplacer
             return;
         }
 
-        NBTTagList nested = getNestedItems(itemNbt);
+        NbtList nested = getNestedItems(itemNbt);
 
         if (nested != null)
         {
@@ -516,32 +515,32 @@ public final class InventoryNbtReplacer
     }
 
     @Nullable
-    private static NBTTagList getNestedItems(NBTTagCompound itemNbt)
+    private static NbtList getNestedItems(NbtCompound itemNbt)
     {
-        if (itemNbt.hasKey("tag", TAG_COMPOUND) == false)
+        if (itemNbt.contains("tag", TAG_COMPOUND) == false)
         {
             return null;
         }
 
-        NBTTagCompound tag = itemNbt.getCompoundTag("tag");
+        NbtCompound tag = itemNbt.getCompound("tag");
 
-        if (tag.hasKey("BlockEntityTag", TAG_COMPOUND) == false)
+        if (tag.contains("BlockEntityTag", TAG_COMPOUND) == false)
         {
             return null;
         }
 
-        NBTTagCompound blockEntityTag = tag.getCompoundTag("BlockEntityTag");
+        NbtCompound blockEntityTag = tag.getCompound("BlockEntityTag");
 
-        if (blockEntityTag.hasKey("Items", TAG_LIST) == false)
+        if (blockEntityTag.contains("Items", TAG_LIST) == false)
         {
             return null;
         }
 
-        return blockEntityTag.getTagList("Items", TAG_COMPOUND);
+        return blockEntityTag.getList("Items", TAG_COMPOUND);
     }
 
     @Nullable
-    private static ItemKey readItemKey(NBTTagCompound itemNbt, ItemIdResolver idResolver)
+    private static ItemKey readItemKey(NbtCompound itemNbt, ItemIdResolver idResolver)
     {
         if (readCount(itemNbt) <= 0)
         {
@@ -556,37 +555,37 @@ public final class InventoryNbtReplacer
         }
 
         short damage = (short) Math.max(0, itemNbt.getShort("Damage"));
-        NBTTagCompound tag = itemNbt.hasKey("tag", TAG_COMPOUND) ? itemNbt.getCompoundTag("tag") : null;
+        NbtCompound tag = itemNbt.contains("tag", TAG_COMPOUND) ? itemNbt.getCompound("tag") : null;
         return new ItemKey(itemId, damage, tag);
     }
 
-    private static int readCount(NBTTagCompound itemNbt)
+    private static int readCount(NbtCompound itemNbt)
     {
         return itemNbt.getByte("Count");
     }
 
-    private static NBTTagCompound buildReplacementCompound(NBTTagCompound oldItem,
+    private static NbtCompound buildReplacementCompound(NbtCompound oldItem,
                                                            ReplacementSpec replacement,
                                                            int oldCount,
                                                            boolean preserveSlot)
     {
-        NBTTagCompound result = new NBTTagCompound();
+        NbtCompound result = new NbtCompound();
 
-        if (preserveSlot && oldItem.hasKey("Slot"))
+        if (preserveSlot && oldItem.contains("Slot"))
         {
-            result.setByte("Slot", oldItem.getByte("Slot"));
+            result.putByte("Slot", oldItem.getByte("Slot"));
         }
 
         int newCount = Math.max(1, Math.min(oldCount, replacement.maxStackSize));
-        result.setString("id", replacement.itemId);
-        result.setByte("Count", (byte) newCount);
-        result.setShort("Damage", replacement.damage);
+        result.putString("id", replacement.itemId);
+        result.putByte("Count", (byte) newCount);
+        result.putShort("Damage", replacement.damage);
 
-        NBTTagCompound tag = replacement.copyTag();
+        NbtCompound tag = replacement.copyTag();
 
         if (tag != null)
         {
-            result.setTag("tag", tag);
+            result.put("tag", tag);
         }
 
         return result;

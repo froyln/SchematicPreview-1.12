@@ -22,28 +22,27 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
-
+import litematica.gui.BaseSchematicBrowserScreen;
+import litematica.schematic.ISchematic;
+import litematica.schematic.ISchematicRegion;
+import litematica.schematic.SchematicType;
+import malilib.gui.BaseScreen;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.texture.TextureUtil;
-import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.render.pipeline.RenderTarget;
+import net.minecraft.client.render.platform.GLX;
+import net.minecraft.client.render.platform.GlStateManager;
+import net.minecraft.client.render.texture.TextureUtil;
 import net.minecraft.util.math.Vec3d;
 
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.gui.PreviewFullscreenScreen;
 import dev.froyln.schematicpreview.gui.SchematicThumbnailCache;
 import dev.froyln.schematicpreview.materials.SchematicFileRevision;
-import fi.dy.masa.litematica.gui.BaseSchematicBrowserScreen;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.litematica.schematic.ISchematicRegion;
-import fi.dy.masa.litematica.schematic.SchematicType;
-import fi.dy.masa.malilib.gui.BaseScreen;
 
 /**
  * Tiered owner of off-thread schematic loads, tessellated {@link PreviewRenderer}s, and cached
@@ -123,7 +122,7 @@ public final class PreviewCache
     private static final IntBuffer SMALL_CAPTURE_VIEWPORT = BufferUtils.createIntBuffer(16);
     private static final IntBuffer SMALL_CAPTURE_SCISSOR = BufferUtils.createIntBuffer(16);
 
-    @Nullable private static Framebuffer smallPreviewScratchFbo;
+    @Nullable private static RenderTarget smallPreviewScratchFbo;
     @Nullable private static IntBuffer smallPreviewPixels;
     private static long tessellateBucketNanos = TESSELLATE_BUCKET_CAPACITY_NANOS;
     private static long lastBucketRefillNanos = System.nanoTime();
@@ -498,7 +497,7 @@ public final class PreviewCache
      */
     public static SmallPreviewState renderSmallPreview(Path file, int x, int y, int width, int height, float z)
     {
-        if (width <= 0 || height <= 0 || OpenGlHelper.isFramebufferEnabled() == false)
+        if (width <= 0 || height <= 0 || GLX.useFbo() == false)
         {
             return SmallPreviewState.UNAVAILABLE;
         }
@@ -771,16 +770,16 @@ public final class PreviewCache
     {
         if (target.textureId == 0)
         {
-            target.textureId = TextureUtil.glGenTextures();
+            target.textureId = TextureUtil.genTextures();
         }
 
-        TextureUtil.uploadTextureImageAllocate(target.textureId, image, false, true);
-        GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        TextureUtil.upload(target.textureId, image, false, true);
+        GlStateManager.activeTexture(GLX.GL_TEXTURE0);
         GlStateManager.bindTexture(target.textureId);
-        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-        GlStateManager.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GlStateManager.texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GlStateManager.texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GlStateManager.texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GlStateManager.texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
         target.texWidth = image.getWidth();
         target.texHeight = image.getHeight();
     }
@@ -809,8 +808,8 @@ public final class PreviewCache
 
         try
         {
-            Framebuffer scratch = getSmallPreviewScratchFbo();
-            scratch.bindFramebuffer(true);
+            RenderTarget scratch = getSmallPreviewScratchFbo();
+            scratch.bindWrite(true);
 
             Vec3d center = renderer.getCenter();
             double fov = Configs.Preview.PREVIEW_FOV.getDoubleValue();
@@ -821,12 +820,12 @@ public final class PreviewCache
                     center.x, center.y, center.z,
                     Configs.Preview.RENDER_TILE_ENTITIES.getBooleanValue(), true);
 
-            GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
-            GlStateManager.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0);
-            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, 0);
-            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, 0);
-            GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
-            GlStateManager.bindTexture(scratch.framebufferTexture);
+            GlStateManager.pixelStore(GL11.GL_PACK_ALIGNMENT, 1);
+            GlStateManager.pixelStore(GL11.GL_PACK_ROW_LENGTH, 0);
+            GlStateManager.pixelStore(GL11.GL_PACK_SKIP_ROWS, 0);
+            GlStateManager.pixelStore(GL11.GL_PACK_SKIP_PIXELS, 0);
+            GlStateManager.activeTexture(GLX.GL_TEXTURE0);
+            GlStateManager.bindTexture(scratch.colorTextureId);
 
             int pixelCount = SMALL_PREVIEW_SIZE_PX * SMALL_PREVIEW_SIZE_PX;
 
@@ -836,7 +835,7 @@ public final class PreviewCache
             }
 
             smallPreviewPixels.clear();
-            GlStateManager.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA,
+            GlStateManager.getTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA,
                     GL12.GL_UNSIGNED_INT_8_8_8_8_REV, smallPreviewPixels);
 
             BufferedImage image = new BufferedImage(SMALL_PREVIEW_SIZE_PX, SMALL_PREVIEW_SIZE_PX, BufferedImage.TYPE_INT_ARGB);
@@ -874,11 +873,11 @@ public final class PreviewCache
         }
         finally
         {
-            GlStateManager.glPixelStorei(GL11.GL_PACK_ALIGNMENT, packAlignment);
-            GlStateManager.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, packRowLength);
-            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, packSkipRows);
-            GlStateManager.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, packSkipPixels);
-            Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
+            GlStateManager.pixelStore(GL11.GL_PACK_ALIGNMENT, packAlignment);
+            GlStateManager.pixelStore(GL11.GL_PACK_ROW_LENGTH, packRowLength);
+            GlStateManager.pixelStore(GL11.GL_PACK_SKIP_ROWS, packSkipRows);
+            GlStateManager.pixelStore(GL11.GL_PACK_SKIP_PIXELS, packSkipPixels);
+            Minecraft.getInstance().getRenderTarget().bindWrite(true);
             GL11.glViewport(vpX, vpY, vpW, vpH);
             GL11.glScissor(scX, scY, scW, scH);
 
@@ -893,12 +892,12 @@ public final class PreviewCache
         }
     }
 
-    private static Framebuffer getSmallPreviewScratchFbo()
+    private static RenderTarget getSmallPreviewScratchFbo()
     {
         if (smallPreviewScratchFbo == null)
         {
-            smallPreviewScratchFbo = new Framebuffer(SMALL_PREVIEW_SIZE_PX, SMALL_PREVIEW_SIZE_PX, true);
-            smallPreviewScratchFbo.setFramebufferFilter(GL11.GL_NEAREST);
+            smallPreviewScratchFbo = new RenderTarget(SMALL_PREVIEW_SIZE_PX, SMALL_PREVIEW_SIZE_PX, true);
+            smallPreviewScratchFbo.setFilterMode(GL11.GL_NEAREST);
         }
 
         return smallPreviewScratchFbo;
@@ -1072,11 +1071,11 @@ public final class PreviewCache
 
     private static long computeResourceSignature()
     {
-        Minecraft mc = Minecraft.getMinecraft();
+        Minecraft mc = Minecraft.getInstance();
         long hash = 17L;
-        List<String> packs = mc.gameSettings != null ? mc.gameSettings.resourcePacks : null;
-        File packDir = mc.getResourcePackRepository() != null
-                ? mc.getResourcePackRepository().getDirResourcepacks()
+        List<String> packs = mc.options != null ? mc.options.resourcePacks : null;
+        File packDir = mc.getResourcePacks() != null
+                ? mc.getResourcePacks().getDirectory()
                 : null;
 
         if (packs != null)
@@ -1405,7 +1404,7 @@ public final class PreviewCache
         {
             if (this.textureId != 0)
             {
-                TextureUtil.deleteTexture(this.textureId);
+                TextureUtil.deleteTextures(this.textureId);
                 this.textureId = 0;
             }
         }
@@ -1602,7 +1601,7 @@ public final class PreviewCache
 
     public static void tickClose()
     {
-        Minecraft mc = Minecraft.getMinecraft();
+        Minecraft mc = Minecraft.getInstance();
         long now = System.nanoTime();
         boolean inWorld = mc.world != null;
 
@@ -1613,7 +1612,7 @@ public final class PreviewCache
 
         hadWorld = inWorld;
 
-        if (isPreviewScreen(mc.currentScreen))
+        if (isPreviewScreen(mc.screen))
         {
             lastScreenOpenNanos = now;
             return;
@@ -1625,9 +1624,9 @@ public final class PreviewCache
         }
     }
 
-    private static boolean isPreviewScreen(@Nullable GuiScreen screen)
+    private static boolean isPreviewScreen(@Nullable Screen screen)
     {
-        GuiScreen cur = screen;
+        Screen cur = screen;
 
         for (int depth = 0; cur != null && depth < 4; ++depth)
         {
@@ -1692,7 +1691,7 @@ public final class PreviewCache
 
         if (smallPreviewScratchFbo != null)
         {
-            smallPreviewScratchFbo.deleteFramebuffer();
+            smallPreviewScratchFbo.destroyBuffers();
             smallPreviewScratchFbo = null;
         }
 

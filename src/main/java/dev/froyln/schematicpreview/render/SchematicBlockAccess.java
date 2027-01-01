@@ -3,33 +3,31 @@ package dev.froyln.schematicpreview.render;
 import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
-
-import net.minecraft.block.state.IBlockState;
-import net.minecraft.init.Biomes;
-import net.minecraft.init.Blocks;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.EnumFacing;
+import litematica.schematic.ISchematic;
+import litematica.schematic.ISchematicRegion;
+import litematica.schematic.container.ILitematicaBlockStateContainer;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.state.BlockState;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3i;
-import net.minecraft.world.IBlockAccess;
-import net.minecraft.world.WorldType;
+import net.minecraft.world.WorldView;
 import net.minecraft.world.biome.Biome;
-
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.litematica.schematic.ISchematicRegion;
-import fi.dy.masa.litematica.schematic.container.ILitematicaBlockStateContainer;
+import net.minecraft.world.biome.Biomes;
+import net.minecraft.world.gen.WorldGeneratorType;
 
 /**
- * A light-weight {@link IBlockAccess} over an {@link ISchematic}'s regions, modeled after
+ * A light-weight {@link WorldView} over an {@link ISchematic}'s regions, modeled after
  * Litematica's own {@code ChunkCacheSchematic} (full skylight, no real World). Positions are
  * in schematic-local space: each region's blocks live at {@code region.getPosition() + local},
  * where {@code local} ranges over the region's container indices (always {@code 0..|size|-1},
  * regardless of the sign of {@link ISchematicRegion#getSize()}).
  */
-public class SchematicBlockAccess implements IBlockAccess
+public class SchematicBlockAccess implements WorldView
 {
-    private static final IBlockState AIR = Blocks.AIR.getDefaultState();
+    private static final BlockState AIR = Blocks.AIR.defaultState();
     private static final int FULL_BRIGHT_LIGHT = 0xF000F0;
 
     private final RegionEntry[] regions;
@@ -91,7 +89,7 @@ public class SchematicBlockAccess implements IBlockAccess
     }
 
     @Nullable
-    IBlockState getRenderState(int regionIndex, int worldX, int worldY, int worldZ, int localX, int localY, int localZ)
+    BlockState getRenderState(int regionIndex, int worldX, int worldY, int worldZ, int localX, int localY, int localZ)
     {
         for (int i = 0; i < regionIndex; ++i)
         {
@@ -105,7 +103,7 @@ public class SchematicBlockAccess implements IBlockAccess
     }
 
     @Override
-    public IBlockState getBlockState(BlockPos pos)
+    public BlockState getBlockState(BlockPos pos)
     {
         int x = pos.getX();
         int y = pos.getY();
@@ -113,13 +111,13 @@ public class SchematicBlockAccess implements IBlockAccess
 
         if (this.regions.length == 1)
         {
-            IBlockState state = this.regions[0].getBlockState(x, y, z);
+            BlockState state = this.regions[0].getBlockState(x, y, z);
             return state != null ? state : AIR;
         }
 
         for (int i = 0; i < this.regions.length; ++i)
         {
-            IBlockState state = this.regions[i].getBlockState(x, y, z);
+            BlockState state = this.regions[i].getBlockState(x, y, z);
 
             if (state != null)
             {
@@ -131,13 +129,13 @@ public class SchematicBlockAccess implements IBlockAccess
     }
 
     @Override
-    public boolean isAirBlock(BlockPos pos)
+    public boolean isAir(BlockPos pos)
     {
         return this.getBlockState(pos).getBlock() == Blocks.AIR;
     }
 
     @Override
-    public int getCombinedLight(BlockPos pos, int lightValue)
+    public int getLightColor(BlockPos pos, int lightValue)
     {
         return FULL_BRIGHT_LIGHT;
     }
@@ -149,15 +147,15 @@ public class SchematicBlockAccess implements IBlockAccess
     }
 
     @Override
-    public int getStrongPower(BlockPos pos, EnumFacing direction)
+    public int getDirectSignal(BlockPos pos, Direction direction)
     {
         return 0;
     }
 
     @Override
-    public WorldType getWorldType()
+    public WorldGeneratorType getGeneratorType()
     {
-        return WorldType.DEFAULT;
+        return WorldGeneratorType.DEFAULT;
     }
 
     public List<BlockPos> getTileEntityPositions()
@@ -201,7 +199,7 @@ public class SchematicBlockAccess implements IBlockAccess
     {
         for (int i = 0; i < this.regions.length; ++i)
         {
-            NBTTagCompound tag = this.regions[i].getTileEntityTag(pos);
+            NbtCompound tag = this.regions[i].getTileEntityTag(pos);
 
             if (tag != null)
             {
@@ -214,11 +212,11 @@ public class SchematicBlockAccess implements IBlockAccess
 
     @Override
     @Nullable
-    public TileEntity getTileEntity(BlockPos pos)
+    public BlockEntity getBlockEntity(BlockPos pos)
     {
         for (int i = 0; i < this.regions.length; ++i)
         {
-            TileEntity te = this.regions[i].getTileEntity(pos);
+            BlockEntity te = this.regions[i].getTileEntity(pos);
 
             if (te != null)
             {
@@ -240,10 +238,10 @@ public class SchematicBlockAccess implements IBlockAccess
         private final int sizeZ;
         private final Vec3i size;
         private final ILitematicaBlockStateContainer container;
-        private final java.util.Map<BlockPos, NBTTagCompound> blockEntities;
-        private final java.util.Map<BlockPos, TileEntity> createdTileEntities = new java.util.HashMap<>();
+        private final java.util.Map<BlockPos, NbtCompound> blockEntities;
+        private final java.util.Map<BlockPos, BlockEntity> createdTileEntities = new java.util.HashMap<>();
 
-        RegionEntry(BlockPos min, ILitematicaBlockStateContainer container, java.util.Map<BlockPos, NBTTagCompound> blockEntities)
+        RegionEntry(BlockPos min, ILitematicaBlockStateContainer container, java.util.Map<BlockPos, NbtCompound> blockEntities)
         {
             this.min = min;
             this.minX = min.getX();
@@ -266,7 +264,7 @@ public class SchematicBlockAccess implements IBlockAccess
         }
 
         @Nullable
-        IBlockState getBlockState(int worldX, int worldY, int worldZ)
+        BlockState getBlockState(int worldX, int worldY, int worldZ)
         {
             int x = worldX - this.minX;
             int y = worldY - this.minY;
@@ -281,7 +279,7 @@ public class SchematicBlockAccess implements IBlockAccess
         }
 
         @Nullable
-        NBTTagCompound getTileEntityTag(BlockPos pos)
+        NbtCompound getTileEntityTag(BlockPos pos)
         {
             if (this.blockEntities.isEmpty() || this.contains(pos.getX(), pos.getY(), pos.getZ()) == false)
             {
@@ -292,7 +290,7 @@ public class SchematicBlockAccess implements IBlockAccess
         }
 
         @Nullable
-        TileEntity getTileEntity(BlockPos pos)
+        BlockEntity getTileEntity(BlockPos pos)
         {
             if (this.blockEntities.isEmpty() || this.contains(pos.getX(), pos.getY(), pos.getZ()) == false)
             {
@@ -304,14 +302,14 @@ public class SchematicBlockAccess implements IBlockAccess
                 return this.createdTileEntities.get(pos);
             }
 
-            TileEntity te = null;
-            NBTTagCompound tag = this.blockEntities.get(pos.subtract(this.min));
+            BlockEntity te = null;
+            NbtCompound tag = this.blockEntities.get(pos.subtract(this.min));
 
             if (tag != null)
             {
                 try
                 {
-                    te = TileEntity.create(null, stripInventoryNbt(tag));
+                    te = BlockEntity.fromNbt(null, stripInventoryNbt(tag));
                 }
                 catch (Throwable ignored)
                 {
@@ -326,24 +324,24 @@ public class SchematicBlockAccess implements IBlockAccess
 
         /**
          * Drops heavy container contents ({@code Items}/{@code LootTable}) before constructing a
-         * preview-only {@link TileEntity}; vanilla TESRs (shulker boxes, signs, banners, etc.)
+         * preview-only {@link BlockEntity}; vanilla TESRs (shulker boxes, signs, banners, etc.)
          * never inspect stored item stacks, while deserializing thousands of full shulkers stalls
          * the render thread.
          */
-        private static NBTTagCompound stripInventoryNbt(NBTTagCompound tag)
+        private static NbtCompound stripInventoryNbt(NbtCompound tag)
         {
-            if (tag.hasKey("Items") == false && tag.hasKey("LootTable") == false)
+            if (tag.contains("Items") == false && tag.contains("LootTable") == false)
             {
                 return tag;
             }
 
-            NBTTagCompound stripped = new NBTTagCompound();
+            NbtCompound stripped = new NbtCompound();
 
-            for (String key : tag.getKeySet())
+            for (String key : tag.getKeys())
             {
                 if ("Items".equals(key) == false && "LootTable".equals(key) == false)
                 {
-                    stripped.setTag(key, tag.getTag(key));
+                    stripped.put(key, tag.get(key));
                 }
             }
 

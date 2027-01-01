@@ -18,10 +18,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import javax.imageio.ImageIO;
-
+import malilib.util.FileNameUtils;
 import net.minecraft.client.Minecraft;
-
-import fi.dy.masa.malilib.util.FileNameUtils;
 
 /**
  * File-save and clipboard export for a captured preview image ({@link PreviewWidget#captureImage()}).
@@ -47,7 +45,7 @@ public final class ScreenshotUtil
             finally
             {
                 File result = saved;
-                Minecraft.getMinecraft().addScheduledTask(() -> onComplete.accept(result));
+                Minecraft.getInstance().execute(() -> onComplete.accept(result));
             }
         }, "SchematicPreview-SavePNG");
         worker.setDaemon(true);
@@ -59,7 +57,7 @@ public final class ScreenshotUtil
     {
         try
         {
-            Path dir = Minecraft.getMinecraft().gameDir.toPath().resolve("screenshots").resolve("schematicpreview");
+            Path dir = Minecraft.getInstance().gameDir.toPath().resolve("screenshots").resolve("schematicpreview");
             Files.createDirectories(dir);
 
             String stem = getCaptureStem(schematicPath);
@@ -127,7 +125,7 @@ public final class ScreenshotUtil
             {
                 boolean result = copied;
                 COPYING.set(false);
-                Minecraft.getMinecraft().addScheduledTask(() -> onComplete.accept(result));
+                Minecraft.getInstance().execute(() -> onComplete.accept(result));
             }
         }, "SchematicPreview-Clipboard");
         worker.setDaemon(true);

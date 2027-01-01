@@ -2,35 +2,33 @@ package dev.froyln.schematicpreview.gui;
 
 import java.lang.reflect.Constructor;
 import javax.annotation.Nullable;
-
-import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.texture.DynamicTexture;
-
-import fi.dy.masa.litematica.gui.util.SchematicInfoCache;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.malilib.util.data.Identifier;
-
+import litematica.gui.util.AbstractSchematicInfoCache.SchematicInfo;
+import litematica.schematic.ISchematic;
+import litematica.schematic.SchematicMetadata;
+import malilib.util.data.Identifier;
+import net.minecraft.client.render.platform.GLX;
+import net.minecraft.client.render.texture.DynamicTexture;
 import dev.froyln.schematicpreview.config.Configs;
 
 /**
  * Helper outside the mixin package for constructing Litematica's protected
- * {@link SchematicInfoCache.SchematicInfo} and checking whether the live 3D side panel
+ * {@link SchematicInfo} and checking whether the live 3D side panel
  * replaces Litematica's 2D thumbnail.
  */
 public final class SchematicInfoCacheHelper
 {
-    @Nullable private static final Constructor<SchematicInfoCache.SchematicInfo> INFO_CONSTRUCTOR = resolveConstructor();
+    @Nullable private static final Constructor<SchematicInfo> INFO_CONSTRUCTOR = resolveConstructor();
 
     private SchematicInfoCacheHelper()
     {
     }
 
-    private static Constructor<SchematicInfoCache.SchematicInfo> resolveConstructor()
+    private static Constructor<SchematicInfo> resolveConstructor()
     {
         try
         {
-            Constructor<SchematicInfoCache.SchematicInfo> ctor = SchematicInfoCache.SchematicInfo.class
-                    .getDeclaredConstructor(ISchematic.class, Identifier.class, DynamicTexture.class);
+            Constructor<SchematicInfo> ctor = SchematicInfo.class
+                    .getDeclaredConstructor(SchematicMetadata.class, Identifier.class, DynamicTexture.class);
             ctor.setAccessible(true);
             return ctor;
         }
@@ -46,11 +44,11 @@ public final class SchematicInfoCacheHelper
     {
         return Configs.Generic.ENABLED.getBooleanValue() &&
                Configs.Menu.SHOW_SIDE_PANEL_PREVIEW.getBooleanValue() &&
-               OpenGlHelper.isFramebufferEnabled();
+               GLX.useFbo();
     }
 
     @Nullable
-    public static SchematicInfoCache.SchematicInfo createInfo(ISchematic schematic, Identifier iconName,
+    public static SchematicInfo createInfo(ISchematic schematic, Identifier iconName,
                                                               @Nullable DynamicTexture texture)
     {
         if (INFO_CONSTRUCTOR == null)
@@ -60,7 +58,7 @@ public final class SchematicInfoCacheHelper
 
         try
         {
-            return INFO_CONSTRUCTOR.newInstance(schematic, iconName, texture);
+            return INFO_CONSTRUCTOR.newInstance(schematic.getMetadata(), iconName, texture);
         }
         catch (Throwable t)
         {

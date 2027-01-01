@@ -9,15 +9,12 @@ import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import javax.annotation.Nullable;
-
+import malilib.config.util.ConfigUtils;
+import malilib.util.data.json.JsonUtils;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import net.minecraft.item.Item;
-
-import fi.dy.masa.malilib.config.util.ConfigUtils;
-import fi.dy.masa.malilib.util.data.json.JsonUtils;
-
 import dev.froyln.schematicpreview.Reference;
 
 /**
@@ -63,7 +60,7 @@ public final class DirectoryIconStore
             JsonObject obj = e.getValue().getAsJsonObject();
             String itemId = JsonUtils.getString(obj, "itemId");
 
-            if (itemId == null || Item.getByNameOrId(itemId) == null)
+            if (itemId == null || Item.byKey(itemId) == null)
             {
                 continue;
             }
@@ -123,7 +120,7 @@ public final class DirectoryIconStore
      */
     public static boolean set(Path directory, String itemId, IconPosition position)
     {
-        if (Item.getByNameOrId(itemId) == null)
+        if (Item.byKey(itemId) == null)
         {
             return false;
         }

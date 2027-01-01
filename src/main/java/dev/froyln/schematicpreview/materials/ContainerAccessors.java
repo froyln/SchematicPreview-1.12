@@ -1,9 +1,8 @@
 package dev.froyln.schematicpreview.materials;
 
-import fi.dy.masa.litematica.schematic.container.ILitematicaBlockStateContainer;
-import fi.dy.masa.litematica.schematic.container.LitematicaBlockStateContainerFull;
-
 import dev.froyln.schematicpreview.mixin.LitematicaBlockStateContainerFullAccessor;
+import litematica.schematic.container.ILitematicaBlockStateContainer;
+import litematica.schematic.container.LitematicaBlockStateContainerFull;
 
 /**
  * Plain call site for {@code LitematicaBlockStateContainerFullAccessor}. Must live outside the

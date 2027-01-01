@@ -1,167 +1,73 @@
-buildscript {
-    repositories {
-        maven {
-            name = "forge"
-            url = "https://maven.minecraftforge.net"
-        }
-        maven {
-            name = 'sponge'
-            url = 'https://repo.spongepowered.org/repository/maven-public'
-        }
-    }
-
-    dependencies {
-        classpath "net.minecraftforge.gradle:ForgeGradle:2.3-SNAPSHOT"
-        classpath 'org.spongepowered:mixingradle:0.6-SNAPSHOT'
-    }
+plugins {
+    id 'fabric-loom' version '1.18-SNAPSHOT'
+    id 'ploceus' version '1.18-SNAPSHOT'
 }
+
+group = 'dev.froyln'
+version = '2.0.0'
+base.archivesName = 'schematicpreview-ornithe-1.12.2'
 
 repositories {
-    maven {
-        url 'https://masa.dy.fi/maven'
+    // MaLiLib and Litematica are only on masa's site, which is not a Maven repository
+    exclusiveContent {
+        forRepository {
+            ivy {
+                url = 'https://masa.dy.fi/mcmods'
+                patternLayout { artifact '[module]/[module]-[revision].jar' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup 'masa' }
     }
-    flatDir {
-        dirs 'libs'
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
     }
-    // Only for the SpecialSource tool dependency used by remapLitematica below.
-    mavenCentral()
 }
 
-apply plugin: 'net.minecraftforge.gradle.liteloader'
-apply plugin: 'org.spongepowered.mixin'
-
-ext.configFile = file "build.properties"
-
-sourceCompatibility = 1.8
-targetCompatibility = 1.8
-
-compileJava {
-    sourceCompatibility = 1.8
-    targetCompatibility = 1.8
-    options.encoding = 'UTF-8'
-}
-
-configFile.withReader {
-    def prop = new Properties()
-    prop.load(it)
-    project.ext.config = new ConfigSlurper().parse prop
-}
-
-minecraft {
-    version = config.minecraft_version
-    mappings = config.mappings_version
-    runDir = 'minecraft'
-    makeObfSourceJar = false
-
-    ext.mod_version = config.mod_version
-
-    if (mod_version.endsWith('-dev')) {
-        mod_version = mod_version + "." + new Date().format('yyyyMMdd.HHmmss')
-    }
-
-    replaceIn "Reference.java"
-    replace "@MOD_VERSION@", mod_version
-}
-
-configurations {
-    specialSource
-}
-
-// Litematica's litemod is compiled by its author directly against raw notch-obfuscated
-// Minecraft (LiteLoader's normal dev workflow - no SRG stage), unlike a typical Forge-
-// ecosystem ":deobf" Maven artifact (which malilib publishes, so deobfCompile below works
-// for it unmodified). ForgeGradle's deobfCompile/TaskSingleDeobfBin assumes SRG-named input
-// and only remaps SRG -> MCP; it silently leaves vanilla type references notch-obfuscated in
-// Litematica's method signatures (e.g. ISchematicRegion.getPosition() would compile as
-// returning a class literally named "et" instead of BlockPos). Fix: remap the raw litemod
-// notch -> MCP ourselves with SpecialSource (the same tool FG uses internally for the
-// vanilla jar itself) and the notch-mcp.srg mapping FG already generates, then add the
-// result as a plain compile dependency instead of deobfCompile.
-ext.remapLitematicaOutput = file("$buildDir/remapped/litematica-liteloader-" + config.minecraft_version_out + "-" + config.litematica_version + ".jar")
+// masa's Ornithe mods use the names of generation 1
+ploceus.setIntermediaryGeneration(1)
 
 dependencies {
-    deobfCompile "fi.dy.masa.malilib:malilib-liteloader-" + config.minecraft_version_out + ":" + config.malilib_version + ":deobf"
-
-    specialSource "net.md-5:SpecialSource:1.8.3:shaded"
+    minecraft 'com.mojang:minecraft:1.12.2'
+    modImplementation 'net.fabricmc:fabric-loader:0.19.3'
+    exceptions ploceus.raven('1')
+    signatures ploceus.sparrow('1')
+    mappings ploceus.featherMappings('31')
+    ploceus.dependOsl('0.16.3')
+    modImplementation 'masa:malilib:ornithe-1.12.2-0.60.2'
+    modImplementation 'masa:litematica:ornithe-1.12.2-0.40.1'
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
 }
 
-// Litematica LiteLoader is not published to a Maven repo. Drop the .litemod file in libs/
-// (see README "Building"); it is added to the compile classpath in the afterEvaluate block
-// below (as the SpecialSource-remapped jar, not deobfCompile - see remapLitematica above).
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
 
-task remapLitematica(type: JavaExec) {
-    dependsOn genSrgs
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 8
+}
 
-    def mcpParts = config.mappings_version.tokenize('_') // "stable_39" -> ["stable", "39"]
-    def inputFile = file("libs/litematica-liteloader-" + config.minecraft_version_out + "-" + config.litematica_version + ".litemod")
-    def notchToMcpSrg = new File(gradle.gradleUserHomeDir,
-            "caches/minecraft/de/oceanlabs/mcp/mcp_${mcpParts[0]}/${mcpParts[1]}/${config.minecraft_version}/srgs/notch-mcp.srg")
-
-    inputs.file inputFile
-    outputs.file remapLitematicaOutput
-
-    doFirst {
-        remapLitematicaOutput.parentFile.mkdirs()
+// The checks in tools/ are plain main classes that fail on a false assertion
+sourceSets.test.java.srcDirs = ['tools']
+def checkOutput = layout.buildDirectory.dir('checks').get().asFile
+['CaptureCropMathCheck': [],
+ 'GifCaptureMathCheck': [],
+ 'GifSequenceCheck': ["$checkOutput/sequence.gif", "$checkOutput/mixed.gif"],
+ 'dev.froyln.schematicpreview.materials.InventoryNbtReplacerCheck': [],
+ 'dev.froyln.schematicpreview.gui.SchematicThumbnailReaderCheck': []].each { name, arguments ->
+    def check = tasks.register("run${name.tokenize('.').last()}", JavaExec) {
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = name
+        args arguments
+        enableAssertions = true
+        workingDir = checkOutput
+        doFirst { checkOutput.mkdirs() }
     }
-
-    classpath = configurations.specialSource
-    main = 'net.md_5.specialsource.SpecialSource'
-    args = ['-i', inputFile.path, '-o', remapLitematicaOutput.path, '-m', notchToMcpSrg.path,
-            '--kill-lvt', '--kill-generics', '--kill-source']
+    tasks.named('check') { dependsOn check }
 }
+tasks.named('test') { enabled = false }
 
-compileJava.dependsOn remapLitematica
-
-sourceSets {
-    main {
-        ext.refMap = 'mixins.' + config.mod_id + '.refmap.json'
-    }
-}
-
-group = config.group + "." + config.mod_id // http://maven.apache.org/guides/mini/guide-naming-conventions.html
-archivesBaseName = config.mod_file_name + '-' + config.minecraft_version_out
-version = project.minecraft.mod_version
-
-/**
- * This section allows you to customise the generated litemod.json file
- */
-litemod {
-    json {
-        name = config.mod_id
-        displayName = config.mod_name
-        mcversion = config.minecraft_version
-        version = config.mod_version
-        author = config.author
-
-        dependsOn = [ 'malilib', 'litematica' ]
-        mixinConfigs = [ 'mixins.' + config.mod_id + '.json' ]
-    }
-}
-
-/**
- * This section allows you to customise your generated jar (litemod) file. By
- * default it includes the generated litemod.json file, however if you prefer to
- * include your own file from resources, simply remove the line below.
- */
-jar {
-    // Remove the "-mc1.12" suffix from the file name
-    classifier = ""
-    // Don't append a 'mod-' filename prefix >_>
-    baseName = archivesBaseName
-
-    from litemod.outputs
-}
-
-mixin {
-    defaultObfuscationEnv notch
-}
-
-// The LiteLoader plugin also puts the raw (still notch-obfuscated) litemod from libs/
-// directly on the compile classpath, ahead of our remapped jar - javac then resolves
-// Litematica's classes from that raw entry first. Runs in afterEvaluate so it applies
-// after the plugin's own classpath wiring, not before it.
-afterEvaluate {
-    sourceSets.main.compileClasspath = sourceSets.main.compileClasspath.filter {
-        it.name.endsWith('.litemod') == false
-    } + files(remapLitematicaOutput)
-}
+jar { from('LICENSE') }

@@ -2,7 +2,15 @@ package dev.froyln.schematicpreview.mixin;
 
 import java.nio.file.Path;
 import java.util.Arrays;
-
+import litematica.gui.BaseSchematicBrowserScreen;
+import litematica.gui.util.SchematicBrowserIconProvider;
+import malilib.gui.BaseListScreen;
+import malilib.gui.widget.button.GenericButton;
+import malilib.gui.widget.list.BaseFileBrowserWidget;
+import malilib.gui.widget.list.BaseFileBrowserWidget.DirectoryEntry;
+import malilib.gui.widget.list.entry.DataListEntryWidgetFactory;
+import malilib.util.StringUtils;
+import malilib.util.data.EdgeInt;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -10,17 +18,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-import fi.dy.masa.litematica.gui.BaseSchematicBrowserScreen;
-import fi.dy.masa.litematica.gui.util.SchematicBrowserIconProvider;
-import fi.dy.masa.malilib.gui.BaseListScreen;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget;
-import fi.dy.masa.malilib.gui.widget.list.BaseFileBrowserWidget.DirectoryEntry;
-import fi.dy.masa.malilib.gui.widget.list.entry.DataListEntryWidgetFactory;
-import fi.dy.masa.malilib.util.StringUtils;
-import fi.dy.masa.malilib.util.data.EdgeInt;
-
 import dev.froyln.schematicpreview.config.Configs;
 import dev.froyln.schematicpreview.config.PreviewType;
 import dev.froyln.schematicpreview.gui.BrowserSelectionRefresh;
@@ -125,9 +122,10 @@ public abstract class BaseSchematicBrowserScreenMixin extends BaseListScreen<Bas
         this.schematicpreview$applyPreviewType(listWidget, false);
     }
 
-    @Inject(method = "onScreenClosed", at = @At("TAIL"), remap = false)
-    private void schematicpreview$cancelEntryWorkOnClose(CallbackInfo ci)
+    @Override
+    protected void onScreenClosed()
     {
+        super.onScreenClosed();
         PreviewCache.cancelEntryWork();
     }
 

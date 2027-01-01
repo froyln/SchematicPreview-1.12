@@ -8,8 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
 import javax.annotation.Nullable;
-
-import fi.dy.masa.litematica.schematic.ISchematic;
+import litematica.schematic.ISchematic;
 
 /** Tracks the disk revision that a loaded schematic represents. */
 public final class SchematicFileRevision

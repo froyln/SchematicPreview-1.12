@@ -1,23 +1,21 @@
 package dev.froyln.schematicpreview.gui;
 
+import malilib.util.data.EnabledCondition;
 import java.util.Collection;
-
+import litematica.gui.widget.list.entry.MaterialListEntryWidget;
+import litematica.materials.MaterialListBase;
+import litematica.materials.MaterialListEntry;
+import litematica.materials.MaterialListPlacement;
+import litematica.materials.MaterialListSchematic;
+import litematica.schematic.ISchematic;
+import litematica.schematic.placement.SchematicPlacement;
+import litematica.schematic.placement.SubRegionPlacement;
+import malilib.gui.BaseScreen;
+import malilib.gui.widget.button.GenericButton;
+import malilib.gui.widget.list.entry.DataListEntryWidgetData;
+import malilib.overlay.message.MessageDispatcher;
 import net.minecraft.block.Block;
 import net.minecraft.item.ItemStack;
-
-import fi.dy.masa.litematica.gui.widget.list.entry.MaterialListEntryWidget;
-import fi.dy.masa.litematica.materials.MaterialListBase;
-import fi.dy.masa.litematica.materials.MaterialListEntry;
-import fi.dy.masa.litematica.materials.MaterialListPlacement;
-import fi.dy.masa.litematica.materials.MaterialListSchematic;
-import fi.dy.masa.litematica.schematic.ISchematic;
-import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
-import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement;
-import fi.dy.masa.malilib.gui.BaseScreen;
-import fi.dy.masa.malilib.gui.widget.button.GenericButton;
-import fi.dy.masa.malilib.gui.widget.list.entry.DataListEntryWidgetData;
-import fi.dy.masa.malilib.overlay.message.MessageDispatcher;
-
 import dev.froyln.schematicpreview.materials.BlockReplacer;
 import dev.froyln.schematicpreview.materials.MaterialListAccessors;
 
@@ -59,7 +57,7 @@ public class ReplaceMaterialListEntryWidget extends MaterialListEntryWidget
         ItemStack oldStack = this.data.getStack();
 
         BaseScreen.openScreenWithParent(new BlockSelectScreen("schematicpreview.gui.replace_block.title",
-                oldStack.getDisplayName(), (newStack) -> this.replaceWith(oldStack, newStack)));
+                oldStack.getHoverName(), (newStack) -> this.replaceWith(oldStack, newStack)));
     }
 
     private void replaceWith(ItemStack oldStack, ItemStack newStack)
@@ -78,15 +76,15 @@ public class ReplaceMaterialListEntryWidget extends MaterialListEntryWidget
         {
             placement = MaterialListAccessors.getPlacement((MaterialListPlacement) this.materialList);
             schematic = placement.getSchematic();
-            regionNames = placement.getSubRegionBoxes(SubRegionPlacement.RequiredEnabled.PLACEMENT_ENABLED).keySet();
+            regionNames = placement.getSubRegionBoxes(EnabledCondition.ENABLED).keySet();
         }
 
-        Block newBlock = Block.getBlockFromItem(newStack.getItem());
+        Block newBlock = Block.byItem(newStack.getItem());
         long count = BlockReplacer.replace(oldStack, newBlock, newStack.getMetadata(), schematic, regionNames, placement);
 
         this.materialList.reCreateMaterialList();
         this.listWidget.refreshEntries();
 
-        MessageDispatcher.success().translate("schematicpreview.gui.replace_block.result", count, newStack.getDisplayName());
+        MessageDispatcher.success().translate("schematicpreview.gui.replace_block.result", count, newStack.getHoverName());
     }
 }

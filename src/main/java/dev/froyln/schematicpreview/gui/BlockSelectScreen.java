@@ -4,20 +4,18 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
-
+import malilib.gui.BaseListScreen;
+import malilib.gui.widget.ItemStackWidget;
+import malilib.gui.widget.list.DataListWidget;
+import malilib.gui.widget.list.entry.BaseDataListEntryWidget;
+import malilib.gui.widget.list.entry.DataListEntryWidgetData;
+import malilib.render.text.StyledTextLine;
 import net.minecraft.block.Block;
-import net.minecraft.creativetab.CreativeTabs;
-import net.minecraft.init.Items;
+import net.minecraft.item.CreativeModeTab;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.NonNullList;
-
-import fi.dy.masa.malilib.gui.BaseListScreen;
-import fi.dy.masa.malilib.gui.widget.ItemStackWidget;
-import fi.dy.masa.malilib.gui.widget.list.DataListWidget;
-import fi.dy.masa.malilib.gui.widget.list.entry.BaseDataListEntryWidget;
-import fi.dy.masa.malilib.gui.widget.list.entry.DataListEntryWidgetData;
-import fi.dy.masa.malilib.render.text.StyledTextLine;
+import net.minecraft.item.Items;
+import net.minecraft.util.DefaultedList;
 
 /**
  * Searchable block-variant picker for the material list Replace button: every placeable
@@ -41,26 +39,26 @@ public class BlockSelectScreen extends BaseListScreen<DataListWidget<ItemStack>>
     protected DataListWidget<ItemStack> createListWidget()
     {
         List<ItemStack> stacks = new ArrayList<>();
-        NonNullList<ItemStack> subBlocks = NonNullList.create();
+        DefaultedList<ItemStack> subBlocks = DefaultedList.ofNull();
 
         for (Block block : Block.REGISTRY)
         {
-            if (Item.getItemFromBlock(block) == Items.AIR)
+            if (Item.byBlock(block) == Items.AIR)
             {
                 continue;
             }
 
             subBlocks.clear();
-            block.getSubBlocks(CreativeTabs.SEARCH, subBlocks);
+            block.addToCreativeMenu(CreativeModeTab.SEARCH, subBlocks);
             stacks.addAll(subBlocks);
         }
 
-        stacks.sort((a, b) -> a.getDisplayName().compareToIgnoreCase(b.getDisplayName()));
+        stacks.sort((a, b) -> a.getHoverName().compareToIgnoreCase(b.getHoverName()));
 
         DataListWidget<ItemStack> listWidget = new DataListWidget<>(() -> stacks, false);
         listWidget.setListEntryWidgetFixedHeight(18);
         listWidget.addDefaultSearchBar();
-        listWidget.setEntryFilterStringFunction((stack) -> Collections.singletonList(stack.getDisplayName()));
+        listWidget.setEntryFilterStringFunction((stack) -> Collections.singletonList(stack.getHoverName()));
         listWidget.setDataListEntryWidgetFactory((data, constructData) -> new StackEntryWidget(data, constructData, this::onPick));
 
         return listWidget;
@@ -83,7 +81,7 @@ public class BlockSelectScreen extends BaseListScreen<DataListWidget<ItemStack>>
 
             this.onPick = onPick;
             this.iconWidget = new ItemStackWidget(data);
-            this.setText(StyledTextLine.of(data.getDisplayName()));
+            this.setText(StyledTextLine.unParsed(data.getHoverName()));
             this.getTextOffset().setXOffset(22);
         }
 
